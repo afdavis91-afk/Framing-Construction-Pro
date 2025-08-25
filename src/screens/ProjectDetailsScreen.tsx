@@ -124,8 +124,10 @@ export default function ProjectDetailsScreen() {
     try {
       setIsGeneratingTakeoff(true);
       
-      const takeoffId = await documentProcessingService.generateTakeoffFromProcessedDocuments(
-        projectId
+      const processedIds = processedDocs.map(d => d.id);
+      const takeoffId = await documentProcessingService.processMultipleDocuments(
+        projectId,
+        processedIds
       );
       
       Alert.alert(
@@ -343,7 +345,28 @@ export default function ProjectDetailsScreen() {
               </Text>
             </View>
           ) : (
-            project.documents.map(renderDocument)
+            <>
+              {project.documents.map(renderDocument)}
+              {project.documents.some(d => d.processingStatus === "pending") && (
+                <Pressable
+                  onPress={async () => {
+                    try {
+                      setIsGeneratingTakeoff(true);
+                      const ids = project.documents.map(d => d.id);
+                      await documentProcessingService.processMultipleDocuments(projectId, ids);
+                      Alert.alert("Analysis Complete", "All documents have been analyzed.");
+                    } catch (e) {
+                      Alert.alert("Error", "Failed to analyze all PDFs. Please try individually.");
+                    } finally {
+                      setIsGeneratingTakeoff(false);
+                    }
+                  }}
+                  className="bg-gray-800 px-4 py-2 rounded-lg mt-2 self-start"
+                >
+                  <Text className="text-white font-medium">Analyze All PDFs</Text>
+                </Pressable>
+              )}
+            </>
           )}
         </View>
 
