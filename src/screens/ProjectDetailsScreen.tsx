@@ -401,8 +401,39 @@ export default function ProjectDetailsScreen() {
               </Text>
             </View>
           ) : (
-            <View className="bg-white p-4 rounded-lg border border-gray-200">
-              <Text className="text-gray-600">Takeoffs will be displayed here</Text>
+            <View className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+              {([...project.takeoffs]
+                .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()))
+                .map((t, idx, arr) => (
+                  <Pressable
+                    key={t.id}
+                    onPress={() => navigation.navigate("TakeoffResults", { takeoffId: t.id, projectId })}
+                    className={`px-4 py-3 ${idx < arr.length - 1 ? "border-b border-gray-100" : ""}`}
+                  >
+                    <View className="flex-row justify-between items-center">
+                      <View className="flex-1 pr-3">
+                        <Text className="font-medium text-gray-900">
+                          {`Takeoff ${arr.length - idx}`}
+                        </Text>
+                        <Text className="text-xs text-gray-500 mt-1">
+                          {new Date(t.updatedAt).toLocaleString()} • {t.lineItems.length} items • {t.flags.length} flags
+                        </Text>
+                      </View>
+                      <View className="flex-row items-center">
+                        <View className={`px-2 py-1 rounded-full ${
+                          t.confidence >= 0.8 ? "bg-green-100" : t.confidence >= 0.6 ? "bg-yellow-100" : "bg-red-100"
+                        }`}>
+                          <Text className={`text-xs ${
+                            t.confidence >= 0.8 ? "text-green-700" : t.confidence >= 0.6 ? "text-yellow-700" : "text-red-700"
+                          }`}>
+                            {Math.round(t.confidence * 100)}%
+                          </Text>
+                        </View>
+                        <Ionicons name="chevron-forward" size={18} color="#9CA3AF" className="ml-2" />
+                      </View>
+                    </View>
+                  </Pressable>
+                ))}
             </View>
           )}
         </View>
