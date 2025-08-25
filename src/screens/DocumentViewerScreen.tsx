@@ -1,9 +1,9 @@
 import React, { useState } from "react";
-import { View, Text, Alert, Pressable, Dimensions, ActivityIndicator } from "react-native";
+import { View, Text, Alert, Pressable, ActivityIndicator } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRoute, RouteProp } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
-import Pdf from "react-native-pdf";
+import * as Sharing from "expo-sharing";
 import { RootStackParamList } from "../navigation/AppNavigator";
 import { useConstructionStore } from "../state/constructionStore";
 import { documentProcessingService } from "../services/documentProcessingService";
@@ -16,7 +16,7 @@ export default function DocumentViewerScreen() {
   
   const { projects } = useConstructionStore();
   const [isProcessing, setIsProcessing] = useState(false);
-  const [pdfError, setPdfError] = useState<string | null>(null);
+  
   
   const project = projects.find(p => p.id === projectId);
   const document = project?.documents.find(d => d.id === documentId);
@@ -64,51 +64,28 @@ export default function DocumentViewerScreen() {
         </View>
       </View>
 
-      {/* PDF Viewer */}
-      <View className="flex-1">
-        {pdfError ? (
-          <View className="flex-1 justify-center items-center p-8">
-            <Ionicons name="alert-circle-outline" size={64} color="#EF4444" />
-            <Text className="text-xl font-medium text-red-600 mt-4 text-center">
-              Error Loading PDF
-            </Text>
-            <Text className="text-red-500 text-center mt-2">
-              {pdfError}
-            </Text>
-          </View>
-        ) : (
-          <Pdf
-            source={{ uri: document.uri, cache: true }}
-            onLoadComplete={(numberOfPages) => {
-              console.log(`PDF loaded with ${numberOfPages} pages`);
-            }}
-            onPageChanged={(page, numberOfPages) => {
-              console.log(`Current page: ${page} of ${numberOfPages}`);
-            }}
-            onError={(error) => {
-              console.error("PDF Error:", error);
-              setPdfError("Failed to load PDF. Please check the file format.");
-            }}
-            style={{
-              flex: 1,
-              width: Dimensions.get("window").width,
-              height: Dimensions.get("window").height - 200,
-            }}
-            enablePaging={true}
-            horizontal={false}
-            spacing={10}
-            password=""
-            scale={1.0}
-            minScale={0.5}
-            maxScale={3.0}
-            renderActivityIndicator={() => (
-              <View className="flex-1 justify-center items-center">
-                <ActivityIndicator size="large" color="#3B82F6" />
-                <Text className="text-gray-600 mt-2">Loading PDF...</Text>
-              </View>
-            )}
-          />
-        )}
+      {/* PDF Actions */}
+      <View className="flex-1 items-center justify-center p-8">
+        <Ionicons name="document-text-outline" size={64} color="#9CA3AF" />
+        <Text className="text-gray-600 mt-3 text-center">
+          Open the PDF in your device viewer to inspect details.
+        </Text>
+        <Pressable
+          onPress={async () => {
+            try {
+              if (!(await Sharing.isAvailableAsync())) {
+                Alert.alert("Not Available", "Sharing is not available on this device.");
+                return;
+              }
+              await Sharing.shareAsync(document.uri);
+            } catch (e) {
+              Alert.alert("Error", "Unable to open PDF. Please try again.");
+            }
+          }}
+          className="bg-gray-800 px-5 py-3 rounded-lg mt-4"
+        >
+          <Text className="text-white font-medium">Open PDF</Text>
+        </Pressable>
       </View>
 
       {/* Action Buttons */}
