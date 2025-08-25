@@ -29,6 +29,7 @@ export default function TakeoffResultsScreen() {
     includeFlags: true,
   });
   const [isExporting, setIsExporting] = useState(false);
+  const [showAllComparisons, setShowAllComparisons] = useState(false);
 
   // Result feedback modal (replaces Alert.alert)
   const [showResultModal, setShowResultModal] = useState(false);
@@ -259,7 +260,13 @@ export default function TakeoffResultsScreen() {
               ))}
               
               {pricingComparisons.length > 3 && (
-                <Pressable className="bg-blue-50 p-3 rounded-lg border border-blue-200 items-center">
+                <Pressable
+                  accessibilityRole="button"
+                  accessible
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  onPress={() => setShowAllComparisons(true)}
+                  className="bg-blue-50 p-3 rounded-lg border border-blue-200 items-center"
+                >
                   <Text className="text-blue-600 font-medium">
                     View {pricingComparisons.length - 3} more comparisons
                   </Text>
@@ -525,6 +532,36 @@ export default function TakeoffResultsScreen() {
             </View>
           </View>
         </View>
+      </Modal>
+
+      {/* All Comparisons Modal */}
+      <Modal visible={showAllComparisons} animationType="slide" presentationStyle="pageSheet">
+        <SafeAreaView className="flex-1 bg-white">
+          <View className="flex-row justify-between items-center px-4 py-3 border-b border-gray-200">
+            <Pressable onPress={() => setShowAllComparisons(false)}>
+              <Text className="text-blue-500 text-lg">Close</Text>
+            </Pressable>
+            <Text className="text-lg font-semibold">All Price Comparisons ({pricingComparisons.length})</Text>
+            <View style={{ width: 52 }} />
+          </View>
+          <FlatList
+            data={pricingComparisons}
+            keyExtractor={(c) => c.lineItemId}
+            contentContainerStyle={{ padding: 16 }}
+            renderItem={({ item }) => (
+              <View className="mb-3">
+                <PricingComparisonCard
+                  comparison={item}
+                  onPress={() => {
+                    setShowAllComparisons(false);
+                    setSelectedComparison(item);
+                    setShowPricingModal(true);
+                  }}
+                />
+              </View>
+            )}
+          />
+        </SafeAreaView>
       </Modal>
 
       {/* Pricing Detail Modal */}
