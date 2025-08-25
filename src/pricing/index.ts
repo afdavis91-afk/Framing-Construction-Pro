@@ -291,6 +291,8 @@ export class PricingOrchestrator {
     
     // Calculate overall confidence
     const overallConfidence = (liveRetail.confidence + baseline.confidence) / 2;
+
+    const category = categorizeMaterial(lineItem.itemId, lineItem.material);
     
     return {
       lineItemId: lineItem.itemId,
@@ -298,6 +300,17 @@ export class PricingOrchestrator {
       quantity: lineItem.qty,
       unit: lineItem.uom,
       location,
+      originalLineItem: {
+        itemId: lineItem.itemId,
+        material: {
+          spec: lineItem.material.spec,
+          grade: lineItem.material.grade,
+          size: lineItem.material.size,
+          species: lineItem.material.species,
+          treatment: lineItem.material.treatment,
+        },
+        category,
+      },
       liveRetail,
       baseline,
       delta,

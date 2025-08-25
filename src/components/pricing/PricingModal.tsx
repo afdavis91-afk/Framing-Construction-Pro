@@ -4,6 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { PricingComparison } from "../../pricing/types";
 import PricingComparisonCard from "./PricingComparisonCard";
+import { makeComparisonTitle } from "../../pricing/label";
 
 interface PricingModalProps {
   visible: boolean;
@@ -33,7 +34,7 @@ export default function PricingModal({
           <View className="flex-1">
             <Text className="text-lg font-semibold text-gray-900">{title}</Text>
             <Text className="text-sm text-gray-500">
-              {comparison.materialSpec} • {comparison.quantity} {comparison.unit}
+              {makeComparisonTitle(comparison)} • {comparison.quantity} {comparison.unit}
             </Text>
           </View>
           

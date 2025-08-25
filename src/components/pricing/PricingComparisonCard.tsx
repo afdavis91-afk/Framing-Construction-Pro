@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { View, Text, Pressable } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { PricingComparison } from "../../pricing/types";
+import { makeComparisonTitle } from "../../pricing/label";
 
 interface PricingComparisonCardProps {
   comparison: PricingComparison;
@@ -59,7 +60,7 @@ export default function PricingComparisonCard({
         <View className="flex-row justify-between items-start mb-2">
           <View className="flex-1">
             <Text className="font-semibold text-gray-900 mb-1">
-              {comparison.materialSpec}
+              {makeComparisonTitle(comparison)}
             </Text>
             <Text className="text-sm text-gray-500">
               {comparison.quantity} {comparison.unit} • {comparison.location.city}, {comparison.location.state}

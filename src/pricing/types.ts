@@ -125,12 +125,25 @@ export interface PriceTrend {
   volatility: number; // 0-1 score
 }
 
+export interface LineItemSnapshot {
+  itemId: string;
+  material: {
+    spec: string;
+    grade: string;
+    size?: string;
+    species?: string;
+    treatment?: string;
+  };
+  category?: string;
+}
+
 export interface PricingComparison {
   lineItemId: string;
   materialSpec: string;
   quantity: number;
   unit: UnitOfMeasure;
   location: PricingLocation;
+  originalLineItem?: LineItemSnapshot;
   
   // Live retail pricing
   liveRetail: LiveRetailPricing;
