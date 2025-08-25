@@ -8,7 +8,7 @@ import { useConstructionStore } from "../state/constructionStore";
 import { exportService, ExportOptions } from "../services/exportService";
 import LineItemCard from "../components/LineItemCard";
 import * as Sharing from "expo-sharing";
-import { useDualPricingStore, usePricingComparisons, useComparisonSummary } from "../state/dualPricingStore";
+import { useDualPricingStore } from "../state/dualPricingStore";
 import { pricingOrchestrator } from "../pricing";
 import PricingSummaryCard from "../components/pricing/PricingSummaryCard";
 import PricingComparisonCard from "../components/pricing/PricingComparisonCard";
@@ -35,29 +35,30 @@ export default function TakeoffResultsScreen() {
   const [resultTitle, setResultTitle] = useState("");
   const [resultMessage, setResultMessage] = useState("");
   
-  // Pricing state
-  const { 
-    preferences, 
-    selectedComparison, 
-    showPricingModal, 
-    setSelectedComparison, 
-    setShowPricingModal,
-    setComparisons 
-  } = useDualPricingStore();
-  const pricingComparisons = usePricingComparisons(takeoffId);
-  const comparisonSummary = useComparisonSummary(takeoffId);
+  // Pricing state (use individual selectors to avoid object selector churn)
+  const preferences = useDualPricingStore((s) => s.preferences);
+  const selectedComparison = useDualPricingStore((s) => s.selectedComparison);
+  const showPricingModal = useDualPricingStore((s) => s.showPricingModal);
+  const setSelectedComparison = useDualPricingStore((s) => s.setSelectedComparison);
+  const setShowPricingModal = useDualPricingStore((s) => s.setShowPricingModal);
+  const setComparisons = useDualPricingStore((s) => s.setComparisons);
+  const pricingComparisonsRaw = useDualPricingStore((s) => s.comparisons[takeoffId]);
+  const pricingComparisons = pricingComparisonsRaw ?? [];
   const [showPricingSection, setShowPricingSection] = useState(true);
   const [isPricingLoading, setIsPricingLoading] = useState(false);
   
   const project = projects.find(p => p.id === projectId);
   const takeoff = project?.takeoffs.find(t => t.id === takeoffId);
 
-  // Load pricing data when component mounts
+  // Guard to avoid double-loads in StrictMode / repeated renders
+  const hasLoadedRef = React.useRef<{[id: string]: boolean}>({});
+
   useEffect(() => {
-    if (takeoff && pricingComparisons.length === 0) {
-      loadPricingData();
-    }
-  }, [takeoff]);
+    if (!takeoff) return;
+    if (hasLoadedRef.current[takeoffId]) return;
+    hasLoadedRef.current[takeoffId] = true;
+    loadPricingData();
+  }, [takeoffId]);
 
   const loadPricingData = async () => {
     if (!takeoff) return;
@@ -220,16 +221,30 @@ export default function TakeoffResultsScreen() {
             </View>
           ) : pricingComparisons.length > 0 ? (
             <>
-              <PricingSummaryCard
-                totalItems={comparisonSummary.totalItems}
-                averageSavings={comparisonSummary.averageSavings}
-                recommendedTotal={comparisonSummary.recommendedTotal}
-                liveRetailTotal={comparisonSummary.liveRetailTotal}
-                baselineTotal={comparisonSummary.baselineTotal}
-                onViewDetails={() => {
-                  // Could navigate to detailed pricing screen
-                }}
-              />
+              {(() => {
+                const summary = (() => {
+                  const items = pricingComparisons;
+                  if (items.length === 0) return { totalItems: 0, averageSavings: 0, recommendedTotal: 0, liveRetailTotal: 0, baselineTotal: 0 };
+                  let liveRetailTotal = 0; let baselineTotal = 0; let recommendedTotal = 0;
+                  items.forEach(c => {
+                    liveRetailTotal += c.liveRetail.bestQuote.totalPrice;
+                    baselineTotal += c.baseline.cciAdjustedPrice;
+                    recommendedTotal += c.recommendation.preferredOption === "live_retail" ? c.liveRetail.bestQuote.totalPrice : c.baseline.cciAdjustedPrice;
+                  });
+                  const averageSavings = baselineTotal > 0 ? ((baselineTotal - recommendedTotal) / baselineTotal) * 100 : 0;
+                  return { totalItems: items.length, averageSavings, recommendedTotal, liveRetailTotal, baselineTotal };
+                })();
+                return (
+                  <PricingSummaryCard
+                    totalItems={summary.totalItems}
+                    averageSavings={summary.averageSavings}
+                    recommendedTotal={summary.recommendedTotal}
+                    liveRetailTotal={summary.liveRetailTotal}
+                    baselineTotal={summary.baselineTotal}
+                    onViewDetails={() => {}}
+                  />
+                );
+              })()}
               
               <Text className="text-md font-semibold text-gray-900 mb-2">Price Comparisons</Text>
               {pricingComparisons.slice(0, 3).map((comparison) => (

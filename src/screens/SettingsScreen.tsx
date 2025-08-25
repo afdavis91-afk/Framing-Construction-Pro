@@ -18,7 +18,9 @@ import { getRegionFromState, getCostIndex } from "../pricing/catalog";
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const { constructionStandards, updateConstructionStandards } = useConstructionStore();
-  const { preferences, setPreferences, setLocation } = useDualPricingStore();
+  const preferences = useDualPricingStore((s) => s.preferences);
+  const setPreferences = useDualPricingStore((s) => s.setPreferences);
+  const setLocation = useDualPricingStore((s) => s.setLocation);
   
   const [studSpacing, setStudSpacing] = useState(constructionStandards.studSpacingDefault.toString());
   const [cornerStuds, setCornerStuds] = useState(constructionStandards.cornerStudCount.toString());
