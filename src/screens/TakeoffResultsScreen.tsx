@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View, Text, ScrollView, Pressable, Alert, Modal, Switch, FlatList } from "react-native";
+import { View, Text, Pressable, Modal, Switch, FlatList, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRoute, RouteProp } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -24,21 +24,28 @@ export default function TakeoffResultsScreen() {
     includeFlags: true,
   });
   const [isExporting, setIsExporting] = useState(false);
+
+  // Result feedback modal (replaces Alert.alert)
+  const [showResultModal, setShowResultModal] = useState(false);
+  const [resultTitle, setResultTitle] = useState("");
+  const [resultMessage, setResultMessage] = useState("");
   
   const project = projects.find(p => p.id === projectId);
   const takeoff = project?.takeoffs.find(t => t.id === takeoffId);
 
   const handleExport = async () => {
     if (!takeoff || !project) return;
-    
     try {
       setIsExporting(true);
       await exportService.exportTakeoff(takeoff, project, exportOptions);
       setShowExportModal(false);
-      Alert.alert("Export Complete", "Takeoff has been exported successfully.");
+      setResultTitle("Export Complete");
+      setResultMessage("Takeoff has been exported successfully.");
+      setShowResultModal(true);
     } catch (error) {
-      console.error("Export error:", error);
-      Alert.alert("Export Failed", "Failed to export takeoff. Please try again.");
+      setResultTitle("Export Failed");
+      setResultMessage("Failed to export takeoff. Please try again.");
+      setShowResultModal(true);
     } finally {
       setIsExporting(false);
     }
@@ -52,154 +59,152 @@ export default function TakeoffResultsScreen() {
     );
   }
 
-  return (
-    <SafeAreaView className="flex-1 bg-gray-50">
-      <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
-        {/* Takeoff Header */}
-        <View className="bg-white p-4 border-b border-gray-200">
-          <Text className="text-lg font-semibold text-gray-900 mb-2">
-            Takeoff Results
-          </Text>
-          <View className="flex-row items-center">
-            <Text className="text-sm text-gray-500">
-              {takeoff.lineItems.length} line items
-            </Text>
-            <Text className="text-sm text-gray-400 mx-2">•</Text>
-            <Text className="text-sm text-gray-500">
-              {Math.round(takeoff.confidence * 100)}% confidence
-            </Text>
-          </View>
+  const Header = (
+    <>
+      {/* Takeoff Header */}
+      <View className="bg-white p-4 border-b border-gray-200">
+        <Text className="text-lg font-semibold text-gray-900 mb-2">Takeoff Results</Text>
+        <View className="flex-row items-center">
+          <Text className="text-sm text-gray-500">{takeoff.lineItems.length} line items</Text>
+          <Text className="text-sm text-gray-400 mx-2">•</Text>
+          <Text className="text-sm text-gray-500">{Math.round(takeoff.confidence * 100)}% confidence</Text>
         </View>
+      </View>
 
-        {/* Flags Section */}
-        {takeoff.flags.length > 0 && (
-          <View className="p-4">
-            <Text className="text-lg font-semibold text-gray-900 mb-3">
-              Flags & Issues
-            </Text>
-            {takeoff.flags.map((flag, index) => (
-              <View 
-                key={index}
-                className={`p-3 rounded-lg mb-2 border ${
-                  flag.severity === "critical" 
-                    ? "bg-red-50 border-red-200"
-                    : flag.severity === "high"
-                    ? "bg-orange-50 border-orange-200"
-                    : flag.severity === "medium"
-                    ? "bg-yellow-50 border-yellow-200"
-                    : "bg-blue-50 border-blue-200"
-                }`}
-              >
-                <View className="flex-row items-start">
-                  <Ionicons 
-                    name={
-                      flag.severity === "critical" || flag.severity === "high"
-                        ? "warning"
-                        : "information-circle"
-                    }
-                    size={20}
-                    color={
+      {/* Flags Section */}
+      {takeoff.flags.length > 0 && (
+        <View className="p-4">
+          <Text className="text-lg font-semibold text-gray-900 mb-3">Flags & Issues</Text>
+          {takeoff.flags.map((flag, index) => (
+            <View 
+              key={index}
+              className={`p-3 rounded-lg mb-2 border ${
+                flag.severity === "critical" 
+                  ? "bg-red-50 border-red-200"
+                  : flag.severity === "high"
+                  ? "bg-orange-50 border-orange-200"
+                  : flag.severity === "medium"
+                  ? "bg-yellow-50 border-yellow-200"
+                  : "bg-blue-50 border-blue-200"
+              }`}
+            >
+              <View className="flex-row items-start">
+                <Ionicons 
+                  name={
+                    flag.severity === "critical" || flag.severity === "high"
+                      ? "warning"
+                      : "information-circle"
+                  }
+                  size={20}
+                  color={
+                    flag.severity === "critical" 
+                      ? "#EF4444"
+                      : flag.severity === "high"
+                      ? "#F97316"
+                      : flag.severity === "medium"
+                      ? "#EAB308"
+                      : "#3B82F6"
+                  }
+                />
+                <View className="flex-1 ml-2">
+                  <Text className={`font-medium ${
+                    flag.severity === "critical" 
+                      ? "text-red-800"
+                      : flag.severity === "high"
+                      ? "text-orange-800"
+                      : flag.severity === "medium"
+                      ? "text-yellow-800"
+                      : "text-blue-800"
+                  }`}>
+                    {flag.type.replace(/_/g, " ")}
+                  </Text>
+                  <Text className={`text-sm mt-1 ${
+                    flag.severity === "critical" 
+                      ? "text-red-700"
+                      : flag.severity === "high"
+                      ? "text-orange-700"
+                      : flag.severity === "medium"
+                      ? "text-yellow-700"
+                      : "text-blue-700"
+                  }`}>
+                    {flag.message}
+                  </Text>
+                  {flag.sheets.length > 0 && (
+                    <Text className={`text-xs mt-1 ${
                       flag.severity === "critical" 
-                        ? "#EF4444"
+                        ? "text-red-600"
                         : flag.severity === "high"
-                        ? "#F97316"
+                        ? "text-orange-600"
                         : flag.severity === "medium"
-                        ? "#EAB308"
-                        : "#3B82F6"
-                    }
-                  />
-                  <View className="flex-1 ml-2">
-                    <Text className={`font-medium ${
-                      flag.severity === "critical" 
-                        ? "text-red-800"
-                        : flag.severity === "high"
-                        ? "text-orange-800"
-                        : flag.severity === "medium"
-                        ? "text-yellow-800"
-                        : "text-blue-800"
+                        ? "text-yellow-600"
+                        : "text-blue-600"
                     }`}>
-                      {flag.type.replace(/_/g, " ")}
+                      Sheets: {flag.sheets.join(", ")}
                     </Text>
-                    <Text className={`text-sm mt-1 ${
-                      flag.severity === "critical" 
-                        ? "text-red-700"
-                        : flag.severity === "high"
-                        ? "text-orange-700"
-                        : flag.severity === "medium"
-                        ? "text-yellow-700"
-                        : "text-blue-700"
-                    }`}>
-                      {flag.message}
-                    </Text>
-                    {flag.sheets.length > 0 && (
-                      <Text className={`text-xs mt-1 ${
-                        flag.severity === "critical" 
-                          ? "text-red-600"
-                          : flag.severity === "high"
-                          ? "text-orange-600"
-                          : flag.severity === "medium"
-                          ? "text-yellow-600"
-                          : "text-blue-600"
-                      }`}>
-                        Sheets: {flag.sheets.join(", ")}
-                      </Text>
-                    )}
-                  </View>
+                  )}
                 </View>
               </View>
-            ))}
+            </View>
+          ))}
+        </View>
+      )}
+
+      {/* Line Items Section Title */}
+      <View className="p-4">
+        <Text className="text-lg font-semibold text-gray-900 mb-3">Line Items</Text>
+      </View>
+    </>
+  );
+
+  const EmptyComponent = (
+    <View className="px-4">
+      <View className="bg-white p-8 rounded-lg border border-gray-200 items-center">
+        <Ionicons name="calculator-outline" size={48} color="#9CA3AF" />
+        <Text className="text-gray-600 font-medium mt-3 text-center">No Line Items</Text>
+        <Text className="text-gray-500 text-center mt-1">Takeoff analysis did not generate any line items</Text>
+      </View>
+    </View>
+  );
+
+  const Footer = (
+    <View className="p-4">
+      <Pressable 
+        onPress={() => setShowExportModal(true)}
+        className="bg-green-500 p-4 rounded-lg flex-row items-center justify-center"
+      >
+        <Ionicons name="download-outline" size={20} color="white" />
+        <Text className="text-white font-medium ml-2">Export Takeoff</Text>
+      </Pressable>
+      <View className="h-8" />
+    </View>
+  );
+
+  return (
+    <SafeAreaView className="flex-1 bg-gray-50">
+      <FlatList
+        data={takeoff.lineItems}
+        keyExtractor={(it, idx) => `${it.itemId}-${idx}`}
+        initialNumToRender={10}
+        windowSize={7}
+        removeClippedSubviews
+        ListHeaderComponent={Header}
+        ListFooterComponent={Footer}
+        ListEmptyComponent={EmptyComponent}
+        renderItem={({ item }) => (
+          <View className="px-4 mb-3">
+            <LineItemCard
+              item={item}
+              documentsById={Object.fromEntries((project?.documents || []).map(d => [d.id, d]))}
+              onOpenEvidence={async (docId) => {
+                const doc = project?.documents.find(d => d.id === docId);
+                if (!doc) return;
+                if (!(await Sharing.isAvailableAsync())) return;
+                await Sharing.shareAsync(doc.uri);
+              }}
+            />
           </View>
         )}
-
-        {/* Line Items Section */}
-        <View className="p-4">
-          <Text className="text-lg font-semibold text-gray-900 mb-3">
-            Line Items
-          </Text>
-          
-          {takeoff.lineItems.length === 0 ? (
-            <View className="bg-white p-8 rounded-lg border border-gray-200 items-center">
-              <Ionicons name="calculator-outline" size={48} color="#9CA3AF" />
-              <Text className="text-gray-600 font-medium mt-3 text-center">
-                No Line Items
-              </Text>
-              <Text className="text-gray-500 text-center mt-1">
-                Takeoff analysis did not generate any line items
-              </Text>
-            </View>
-          ) : (
-            <FlatList
-              data={takeoff.lineItems}
-              keyExtractor={(it, idx) => `${it.itemId}-${idx}`}
-              initialNumToRender={10}
-              windowSize={7}
-              renderItem={({ item }) => (
-                <LineItemCard
-                  item={item}
-                  documentsById={Object.fromEntries((project?.documents || []).map(d => [d.id, d]))}
-                  onOpenEvidence={async (docId) => {
-                    const doc = project?.documents.find(d => d.id === docId);
-                    if (!doc) return;
-                    if (!(await Sharing.isAvailableAsync())) return;
-                    await Sharing.shareAsync(doc.uri);
-                  }}
-                />
-              )}
-            />
-          )}
-        </View>
-
-        {/* Export Section */}
-        <View className="p-4">
-          <Pressable 
-            onPress={() => setShowExportModal(true)}
-            className="bg-green-500 p-4 rounded-lg flex-row items-center justify-center"
-          >
-            <Ionicons name="download-outline" size={20} color="white" />
-            <Text className="text-white font-medium ml-2">Export Takeoff</Text>
-          </Pressable>
-        </View>
-      </ScrollView>
+      />
 
       {/* Export Options Modal */}
       <Modal
@@ -368,6 +373,26 @@ export default function TakeoffResultsScreen() {
             </View>
           </ScrollView>
         </SafeAreaView>
+      </Modal>
+
+      {/* Result Modal */}
+      <Modal
+        visible={showResultModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowResultModal(false)}
+      >
+        <View className="flex-1 items-center justify-center bg-black/40">
+          <View className="bg-white mx-8 p-4 rounded-xl w-11/12">
+            <Text className="text-lg font-semibold text-gray-900">{resultTitle}</Text>
+            <Text className="text-gray-700 mt-2">{resultMessage}</Text>
+            <View className="flex-row justify-end mt-4">
+              <Pressable onPress={() => setShowResultModal(false)} className="px-4 py-2">
+                <Text className="text-blue-600 font-medium">OK</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
       </Modal>
     </SafeAreaView>
   );
