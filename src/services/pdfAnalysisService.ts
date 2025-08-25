@@ -1,12 +1,11 @@
 import * as FileSystem from "expo-file-system";
-import { getAnthropicTextResponse } from "../api/chat-service";
-import { AIMessage } from "../types/ai";
-import { 
-  TakeoffLineItem, 
-  TakeoffFlag, 
-  WasteRules, 
+import { getAnthropicClient } from "../api/anthropic";
+import {
+  TakeoffLineItem,
+  TakeoffFlag,
+  WasteRules,
   ConstructionStandards,
-  ProjectDocument 
+  ProjectDocument,
 } from "../types/construction";
 
 export interface PDFAnalysisResult {
@@ -36,272 +35,300 @@ export class PDFAnalysisService {
   async analyzePDF(
     document: ProjectDocument,
     wasteRules: WasteRules,
-    onProgress?: (progress: number) => void
+    onProgress?: (progress: number) => void,
   ): Promise<PDFAnalysisResult> {
     try {
-      onProgress?.(10);
+      onProgress?.(5);
 
       // Read the PDF file as base64
       const base64Data = await FileSystem.readAsStringAsync(document.uri, {
         encoding: FileSystem.EncodingType.Base64,
       });
 
-      onProgress?.(30);
+      // Basic size guard (approximate bytes from base64): bytes ≈ length * 3/4
+      const approxBytes = Math.floor((base64Data.length * 3) / 4);
+      const maxBytes = 32 * 1024 * 1024; // 32MB Anthropic request limit
+      if (approxBytes > maxBytes) {
+        return this.safeResultWithFlags(
+          "PDF exceeds API size limits; split by levels or specific sheets and re-run.",
+          [document.name],
+        );
+      }
 
-      // Create the analysis prompt
+      onProgress?.(25);
+
+      // Create the analysis prompt with strict JSON-only instructions
       const analysisPrompt = this.createAnalysisPrompt(document.type, wasteRules);
 
       onProgress?.(40);
 
-      // Send to Claude for analysis
-      const messages: AIMessage[] = [
-        {
-          role: "user",
-          content: `${analysisPrompt}\n\n[PDF Document attached as base64: ${base64Data.substring(0, 100)}...]`,
-        },
-      ];
+      // Use Anthropic PDF support directly
+      const client = getAnthropicClient();
+      const model = "claude-sonnet-4-20250514"; // supports PDFs
 
-      onProgress?.(60);
+      const response = await client.messages.create({
+        model,
+        max_tokens: 4000,
+        temperature: 0,
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "document",
+                source: {
+                  type: "base64",
+                  media_type: "application/pdf",
+                  data: base64Data,
+                },
+              },
+              {
+                type: "text",
+                text: analysisPrompt,
+              },
+            ],
+          },
+        ],
+      } as any);
 
-      const response = await getAnthropicTextResponse(messages, {
-        model: "claude-3-5-sonnet-20241022",
-        maxTokens: 4000,
-        temperature: 0.1,
-      });
+      onProgress?.(70);
 
-      onProgress?.(80);
+      // Extract concatenated text from content blocks
+      const aiText = (response.content || []).reduce((acc: string, block: any) => {
+        if (block && typeof block === "object" && "text" in block) {
+          return acc + String((block as any).text || "");
+        }
+        return acc;
+      }, "");
 
-      // Parse the response
-      const analysisResult = this.parseAnalysisResponse(response.content);
+      onProgress?.(85);
+
+      // Parse the response robustly
+      const analysisResult = this.parseAnalysisResponse(aiText);
 
       onProgress?.(100);
 
       return analysisResult;
-    } catch (error) {
-      console.error("PDF Analysis Error:", error);
-      throw new Error(`Failed to analyze PDF: ${error instanceof Error ? error.message : "Unknown error"}`);
+    } catch (e) {
+      // Friendly fallback with flags
+      return this.safeResultWithFlags(
+        `Failed to analyze document: ${e instanceof Error ? e.message : "Unknown error"}`,
+        [document.name],
+      );
     }
   }
 
   private createAnalysisPrompt(documentType: string, wasteRules: WasteRules): string {
-    return `You are a professional construction estimator analyzing ${documentType} drawings for a framing takeoff. 
+    const policy = [
+      "You are a professional construction estimator analyzing PDFs (architectural/structural/specs).",
+      "Output policy:",
+      "- Return ONLY a single JSON object that matches the schema below.",
+      "- Do NOT include any prose before or after the JSON.",
+      "- Wrap the JSON in ```json fences only if necessary; otherwise plain JSON is fine.",
+      "- All numbers must be valid JSON numbers (no units embedded).",
+      "- confidence fields must be in [0,1].",
+      "- If required info is missing, return empty arrays and add a flag explaining the gap.",
+    ].join("\n");
 
-ANALYSIS REQUIREMENTS:
-1. Extract project information (name, address, levels)
-2. Identify wall types and their specifications
-3. Measure and quantify framing materials
-4. Flag any missing information or conflicts
-5. Provide confidence scores for all quantities
+    const standards = [
+      `Default stud spacing: ${this.constructionStandards.studSpacingDefault} in o.c.`,
+      `Corner studs: ${this.constructionStandards.cornerStudCount}`,
+      `T-intersection studs: ${this.constructionStandards.tIntersectionStudCount}`,
+      `Header bearing: ${this.constructionStandards.headerBearing} in each side`,
+    ].join("\n");
 
-CONSTRUCTION STANDARDS:
-- Default stud spacing: ${this.constructionStandards.studSpacingDefault}" o.c.
-- Corner studs: ${this.constructionStandards.cornerStudCount} per corner
-- T-intersection studs: ${this.constructionStandards.tIntersectionStudCount} per intersection
-- Header bearing: ${this.constructionStandards.headerBearing}" each side
+    const waste = [
+      `Studs: ${wasteRules.studsPct}%`,
+      `Plates: ${wasteRules.platesPct}%`,
+      `Sheathing: ${wasteRules.sheathingPct}%`,
+      `Blocking: ${wasteRules.blockingPct}%`,
+      `Fasteners: ${wasteRules.fastenersPct}%`,
+    ].join("\n");
 
-WASTE FACTORS:
-- Studs: ${wasteRules.studsPct}%
-- Plates: ${wasteRules.platesPct}%
-- Sheathing: ${wasteRules.sheathingPct}%
-- Blocking: ${wasteRules.blockingPct}%
-- Fasteners: ${wasteRules.fastenersPct}%
-
-QUANTIFICATION RULES:
-- Stud count = ceil(wall_length / spacing) + end_studs + corner_studs
-- Plates: 1 bottom + 2 top plates per linear foot of wall
-- Headers: RO width + bearing on each side
-- Sheathing: wall area minus large openings (>4 sq ft)
-
-Please analyze this document and return a JSON response with the following structure:
-
-{
-  "project": {
-    "name": "extracted project name",
-    "address": "extracted address",
-    "levels": ["L1", "L2", "Roof"]
-  },
+    const schema = `{
+  "project": {"name": "", "address": "", "levels": []},
   "wallTypes": [
-    {
-      "id": "W1",
-      "studSize": "2x6",
-      "studSpacing": 16,
-      "description": "Interior bearing wall"
-    }
+    {"id": "", "studSize": "", "studSpacing": 16, "description": ""}
   ],
   "takeoff": [
     {
-      "itemId": "WALL-STUDS-W1-L1-01",
+      "itemId": "",
       "uom": "EA",
-      "qty": 184,
-      "material": {
-        "spec": "2x6 SPF No.2",
-        "grade": "per specs"
-      },
-      "context": {
-        "scope": "interior bearing wall",
-        "wallType": "W1",
-        "level": "L1",
-        "sheetRef": "A102",
-        "viewRef": "Plan",
-        "sourceNotes": ["Wall type legend A001"]
-      },
-      "assumptions": ["16 in o.c. per W1 legend", "Plate height 10'-0\\""],
-      "confidence": 0.86,
-      "evidenceRefs": [
-        {
-          "documentId": "${documentType}",
-          "pageNumber": 1,
-          "description": "Wall layout plan"
-        }
-      ]
+      "qty": 0,
+      "material": {"spec": "", "grade": "", "size": "", "species": "", "treatment": ""},
+      "context": {"scope": "", "wallType": "", "level": "", "sheetRef": "", "viewRef": "", "bbox": [0,0,0,0], "sourceNotes": []},
+      "assumptions": [],
+      "confidence": 0.0,
+      "evidenceRefs": [{"documentId": "", "pageNumber": 1, "coordinates": [0,0,0,0], "description": ""}]
     }
   ],
   "flags": [
-    {
-      "type": "MISSING_INFO",
-      "message": "Header schedule not found for L2",
-      "severity": "high",
-      "sheets": ["S401"],
-      "resolved": false
-    }
+    {"type": "MISSING_INFO", "message": "", "severity": "low", "sheets": [], "resolved": false}
   ],
-  "confidence": 0.82
-}
+  "confidence": 0.0
+}`;
 
-Focus on accuracy and provide detailed evidence for all quantities. Flag any assumptions or missing information.`;
+    const quantRules = [
+      "Stud spacing: from legend; default 16 in o.c. if absent (flag).",
+      "Stud count = ceil(clear_length/spacing) + end studs + corners/Ts per typicals.",
+      "Plates: 1 bottom (PT where required), 2 top (double).",
+      "Headers: RO + bearing each side; species/size/ply per schedule.",
+      "Sheathing SF = wall length * plate height − openings > 4 sf; sheet count = ceil(SF/sheet_area).",
+      "Connectors/fasteners from S-notes and nailing schedules; round up by boxes/kegs.",
+    ].join("\n");
+
+    return [
+      policy,
+      "",
+      `Document type: ${documentType}`,
+      "Construction standards:",
+      standards,
+      "",
+      "Waste factors:",
+      waste,
+      "",
+      "Quantification rules:",
+      quantRules,
+      "",
+      "Return strictly this JSON schema (no extra keys):",
+      schema,
+    ].join("\n");
   }
 
   private parseAnalysisResponse(response: string): PDFAnalysisResult {
+    // Try fenced JSON first
+    const fenceMatch = response.match(/```json\s*([\s\S]*?)\s*```/i);
+    let jsonText: string | null = null;
+    if (fenceMatch && fenceMatch[1]) {
+      jsonText = fenceMatch[1].trim();
+    }
+    if (!jsonText) {
+      const braceMatch = response.match(/\{[\s\S]*\}/);
+      if (braceMatch) jsonText = braceMatch[0];
+    }
+    if (!jsonText) {
+      return this.safeResultWithFlags("No JSON found in model response.", ["All"]);
+    }
+
     try {
-      // Try to extract JSON from the response
-      const jsonMatch = response.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) {
-        throw new Error("No JSON found in response");
-      }
+      const parsed = JSON.parse(jsonText);
 
-      const parsed = JSON.parse(jsonMatch[0]);
+      const lineItems: TakeoffLineItem[] = Array.isArray(parsed.takeoff)
+        ? parsed.takeoff.map((item: any) => ({
+            itemId: item.itemId || `ITEM_${Date.now()}`,
+            uom: item.uom || "EA",
+            qty: Number(item.qty) || 0,
+            material: {
+              spec: item.material?.spec || "Unknown",
+              grade: item.material?.grade || "Standard",
+              size: item.material?.size,
+              species: item.material?.species,
+              treatment: item.material?.treatment,
+            },
+            context: {
+              scope: item.context?.scope || "Unknown",
+              wallType: item.context?.wallType,
+              level: item.context?.level || "L1",
+              sheetRef: item.context?.sheetRef || "Unknown",
+              viewRef: item.context?.viewRef || "Plan",
+              bbox: item.context?.bbox,
+              sourceNotes: item.context?.sourceNotes || [],
+            },
+            assumptions: item.assumptions || [],
+            confidence: Math.max(0, Math.min(1, Number(item.confidence) || 0.5)),
+            evidenceRefs: Array.isArray(item.evidenceRefs)
+              ? item.evidenceRefs.map((ref: any) => ({
+                  documentId: ref.documentId || "unknown",
+                  pageNumber: Number(ref.pageNumber) || 1,
+                  coordinates: ref.coordinates,
+                  description: ref.description || "No description",
+                }))
+              : [],
+          }))
+        : [];
 
-      // Transform the parsed data to match our types
-      const lineItems: TakeoffLineItem[] = (parsed.takeoff || []).map((item: any) => ({
-        itemId: item.itemId || `ITEM_${Date.now()}`,
-        uom: item.uom || "EA",
-        qty: item.qty || 0,
-        material: {
-          spec: item.material?.spec || "Unknown",
-          grade: item.material?.grade || "Standard",
-          size: item.material?.size,
-          species: item.material?.species,
-          treatment: item.material?.treatment,
-        },
-        context: {
-          scope: item.context?.scope || "Unknown",
-          wallType: item.context?.wallType,
-          level: item.context?.level || "L1",
-          sheetRef: item.context?.sheetRef || "Unknown",
-          viewRef: item.context?.viewRef || "Plan",
-          bbox: item.context?.bbox,
-          sourceNotes: item.context?.sourceNotes || [],
-        },
-        assumptions: item.assumptions || [],
-        confidence: item.confidence || 0.5,
-        evidenceRefs: (item.evidenceRefs || []).map((ref: any) => ({
-          documentId: ref.documentId || "unknown",
-          pageNumber: ref.pageNumber || 1,
-          coordinates: ref.coordinates,
-          description: ref.description || "No description",
-        })),
-      }));
-
-      const flags: TakeoffFlag[] = (parsed.flags || []).map((flag: any) => ({
-        type: flag.type || "ASSUMPTION",
-        message: flag.message || "No message",
-        severity: flag.severity || "medium",
-        sheets: flag.sheets || [],
-        resolved: flag.resolved || false,
-      }));
+      const flags: TakeoffFlag[] = Array.isArray(parsed.flags)
+        ? parsed.flags.map((flag: any) => ({
+            type: flag.type || "ASSUMPTION",
+            message: flag.message || "No message",
+            severity: flag.severity || "medium",
+            sheets: Array.isArray(flag.sheets) ? flag.sheets : [],
+            resolved: Boolean(flag.resolved),
+          }))
+        : [];
 
       return {
         lineItems,
         flags,
-        confidence: parsed.confidence || 0.5,
+        confidence: Math.max(0, Math.min(1, Number(parsed.confidence) || 0.5)),
         projectInfo: {
           name: parsed.project?.name || "Unknown Project",
           address: parsed.project?.address || "",
-          levels: parsed.project?.levels || ["L1"],
+          levels: Array.isArray(parsed.project?.levels) ? parsed.project.levels : ["L1"],
         },
-        wallTypes: (parsed.wallTypes || []).map((wt: any) => ({
-          id: wt.id || "W1",
-          studSize: wt.studSize || "2x4",
-          studSpacing: wt.studSpacing || 16,
-          description: wt.description || "Standard wall",
-        })),
+        wallTypes: Array.isArray(parsed.wallTypes)
+          ? parsed.wallTypes.map((wt: any) => ({
+              id: wt.id || "W1",
+              studSize: wt.studSize || "2x4",
+              studSpacing: Number(wt.studSpacing) || 16,
+              description: wt.description || "Standard wall",
+            }))
+          : [],
       };
-    } catch (error) {
-      console.error("Error parsing analysis response:", error);
-      
-      // Return a fallback result with flags indicating parsing issues
-      return {
-        lineItems: [],
-        flags: [
-          {
-            type: "MISSING_INFO",
-            message: "Failed to parse document analysis. Manual review required.",
-            severity: "critical",
-            sheets: ["All"],
-            resolved: false,
-          },
-        ],
-        confidence: 0.1,
-        projectInfo: {
-          name: "Unknown Project",
-          address: "",
-          levels: ["L1"],
-        },
-        wallTypes: [],
-      };
+    } catch (e) {
+      return this.safeResultWithFlags(
+        `Failed to parse JSON from model: ${e instanceof Error ? e.message : "Unknown error"}`,
+        ["All"],
+      );
     }
+  }
+
+  private safeResultWithFlags(message: string, sheets: string[]): PDFAnalysisResult {
+    return {
+      lineItems: [],
+      flags: [
+        {
+          type: "MISSING_INFO",
+          message,
+          severity: "critical",
+          sheets,
+          resolved: false,
+        },
+      ],
+      confidence: 0.1,
+      projectInfo: {
+        name: "Unknown Project",
+        address: "",
+        levels: ["L1"],
+      },
+      wallTypes: [],
+    };
   }
 
   async batchAnalyzeDocuments(
     documents: ProjectDocument[],
     wasteRules: WasteRules,
-    onProgress?: (documentIndex: number, progress: number) => void
+    onProgress?: (documentIndex: number, progress: number) => void,
   ): Promise<PDFAnalysisResult[]> {
     const results: PDFAnalysisResult[] = [];
 
     for (let i = 0; i < documents.length; i++) {
       const document = documents[i];
-      
+
       try {
         const result = await this.analyzePDF(
           document,
           wasteRules,
-          (progress) => onProgress?.(i, progress)
+          (progress) => onProgress?.(i, progress),
         );
         results.push(result);
       } catch (error) {
-        console.error(`Failed to analyze document ${document.name}:`, error);
-        
-        // Add a failed result
-        results.push({
-          lineItems: [],
-          flags: [
-            {
-              type: "MISSING_INFO",
-              message: `Failed to analyze document: ${error instanceof Error ? error.message : "Unknown error"}`,
-              severity: "critical",
-              sheets: [document.name],
-              resolved: false,
-            },
-          ],
-          confidence: 0,
-          projectInfo: {
-            name: "Unknown Project",
-            address: "",
-            levels: ["L1"],
-          },
-          wallTypes: [],
-        });
+        results.push(
+          this.safeResultWithFlags(
+            `Failed to analyze document: ${error instanceof Error ? error.message : "Unknown error"}`,
+            [document.name],
+          ),
+        );
       }
     }
 
@@ -323,29 +350,20 @@ Focus on accuracy and provide detailed evidence for all quantities. Flag any ass
       };
     }
 
-    // Combine all line items
-    const allLineItems = results.flatMap(r => r.lineItems);
-    
-    // Combine all flags
-    const allFlags = results.flatMap(r => r.flags);
-    
-    // Use project info from the first successful result
-    const projectInfo = results.find(r => r.projectInfo.name !== "Unknown Project")?.projectInfo || results[0].projectInfo;
-    
-    // Combine wall types (deduplicate by id)
-    const wallTypesMap = new Map();
-    results.forEach(r => {
-      r.wallTypes.forEach(wt => {
+    const allLineItems = results.flatMap((r) => r.lineItems);
+    const allFlags = results.flatMap((r) => r.flags);
+    const projectInfo = results.find((r) => r.projectInfo.name !== "Unknown Project")?.projectInfo || results[0].projectInfo;
+
+    const wallTypesMap = new Map<string, any>();
+    results.forEach((r) => {
+      r.wallTypes.forEach((wt) => {
         wallTypesMap.set(wt.id, wt);
       });
     });
     const wallTypes = Array.from(wallTypesMap.values());
-    
-    // Calculate overall confidence as weighted average
+
     const totalItems = allLineItems.length;
-    const overallConfidence = totalItems > 0 
-      ? allLineItems.reduce((sum, item) => sum + item.confidence, 0) / totalItems
-      : 0;
+    const overallConfidence = totalItems > 0 ? allLineItems.reduce((sum, item) => sum + item.confidence, 0) / totalItems : 0;
 
     return {
       lineItems: allLineItems,
