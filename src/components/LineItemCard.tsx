@@ -1,0 +1,132 @@
+import React, { useState } from "react";
+import { View, Text, Pressable } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { TakeoffLineItem, ProjectDocument } from "../types/construction";
+
+export default function LineItemCard({
+  item,
+  documentsById,
+  onOpenEvidence,
+}: {
+  item: TakeoffLineItem;
+  documentsById: Record<string, ProjectDocument>;
+  onOpenEvidence?: (docId: string, page?: number) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  const confidenceColor = item.confidence >= 0.8 ? "bg-green-500" : item.confidence >= 0.6 ? "bg-yellow-500" : "bg-red-500";
+  const confidenceBadgeBg = item.confidence >= 0.8 ? "bg-green-100" : item.confidence >= 0.6 ? "bg-yellow-100" : "bg-red-100";
+  const confidenceBadgeText = item.confidence >= 0.8 ? "text-green-700" : item.confidence >= 0.6 ? "text-yellow-700" : "text-red-700";
+
+  return (
+    <View className="bg-white p-4 rounded-lg border border-gray-200 mb-3">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded((v) => !v)}
+      >
+        <View className="flex-row justify-between items-start mb-2">
+          <Text className="font-medium text-gray-900 flex-1">
+            {item.itemId}
+          </Text>
+          <View className="flex-row items-center">
+            <Text className="text-lg font-semibold text-gray-900">
+              {item.qty}
+            </Text>
+            <Text className="text-sm text-gray-500 ml-1">
+              {item.uom}
+            </Text>
+          </View>
+        </View>
+
+        <Text className="text-sm text-gray-600 mb-2">
+          {item.material.spec} {item.material.grade}
+        </Text>
+
+        <View className="flex-row items-center mb-2">
+          <Text className="text-xs text-gray-500">
+            {item.context.scope} • {item.context.level} • {item.context.sheetRef}
+          </Text>
+        </View>
+
+        <View className="flex-row items-center justify-between">
+          <View className="flex-row items-center">
+            <View className={`w-2 h-2 rounded-full mr-2 ${confidenceColor}`} />
+            <Text className="text-xs text-gray-500">
+              {Math.round(item.confidence * 100)}% confidence
+            </Text>
+          </View>
+
+          <View className="flex-row items-center">
+            {item.assumptions.length > 0 && (
+              <View className="flex-row items-center mr-3">
+                <Ionicons name="information-circle-outline" size={16} color="#6B7280" />
+                <Text className="text-xs text-gray-500 ml-1">
+                  {item.assumptions.length} assumptions
+                </Text>
+              </View>
+            )}
+            <Ionicons name={expanded ? "chevron-up" : "chevron-down"} size={18} color="#9CA3AF" />
+          </View>
+        </View>
+      </Pressable>
+
+      {expanded && (
+        <View>
+          <View className="h-px bg-gray-200 my-3" />
+
+          {/* Assumptions */}
+          <Text className="text-sm font-semibold text-gray-900 mb-2">Assumptions</Text>
+          {item.assumptions.length === 0 ? (
+            <Text className="text-sm text-gray-500 mb-2">No assumptions recorded</Text>
+          ) : (
+            <View className="mb-2">
+              {item.assumptions.map((a, i) => (
+                <Text key={i} className="text-sm text-gray-700 mb-1">• {a}</Text>
+              ))}
+            </View>
+          )}
+
+          {/* Evidence */}
+          <Text className="text-sm font-semibold text-gray-900 mb-2">Source & Evidence</Text>
+          <View className="mb-2">
+            <Text className="text-xs text-gray-500 mb-1">Context: {item.context.viewRef} • {item.context.sheetRef}</Text>
+            {item.evidenceRefs && item.evidenceRefs.length > 0 ? (
+              item.evidenceRefs.map((ref, idx) => {
+                const doc = documentsById[ref.documentId];
+                return (
+                  <View key={idx} className="flex-row items-center justify-between py-2">
+                    <View className="flex-1 pr-3">
+                      <Text className="text-sm text-gray-700">
+                        {(doc && doc.name) || "Unknown document"}
+                        {ref.pageNumber ? ` • Page ${ref.pageNumber}` : ""}
+                      </Text>
+                      {ref.description ? (
+                        <Text className="text-xs text-gray-500 mt-0.5">{ref.description}</Text>
+                      ) : null}
+                    </View>
+                    {onOpenEvidence && doc ? (
+                      <Pressable
+                        onPress={() => onOpenEvidence(ref.documentId, ref.pageNumber)}
+                        className="px-3 py-1 rounded-full border border-gray-300"
+                      >
+                        <Text className="text-xs text-gray-700">Open</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                );
+              })
+            ) : (
+              <Text className="text-sm text-gray-500">No evidence references</Text>
+            )}
+          </View>
+
+          {/* Confidence note */}
+          <View className={`self-start px-2 py-1 rounded-full ${confidenceBadgeBg}`}>
+            <Text className={`text-xs ${confidenceBadgeText}`}>Model confidence {Math.round(item.confidence * 100)}%</Text>
+          </View>
+        </View>
+      )}
+    </View>
+  );
+}

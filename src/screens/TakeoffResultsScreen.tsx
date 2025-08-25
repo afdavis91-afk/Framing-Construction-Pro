@@ -1,11 +1,13 @@
 import React, { useState } from "react";
-import { View, Text, ScrollView, Pressable, Alert, Modal, Switch } from "react-native";
+import { View, Text, ScrollView, Pressable, Alert, Modal, Switch, FlatList } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRoute, RouteProp } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../navigation/AppNavigator";
 import { useConstructionStore } from "../state/constructionStore";
 import { exportService, ExportOptions } from "../services/exportService";
+import LineItemCard from "../components/LineItemCard";
+import * as Sharing from "expo-sharing";
 
 type TakeoffResultsRouteProp = RouteProp<RootStackParamList, "TakeoffResults">;
 
@@ -166,57 +168,24 @@ export default function TakeoffResultsScreen() {
               </Text>
             </View>
           ) : (
-            takeoff.lineItems.map((item, index) => (
-              <View key={index} className="bg-white p-4 rounded-lg border border-gray-200 mb-3">
-                <View className="flex-row justify-between items-start mb-2">
-                  <Text className="font-medium text-gray-900 flex-1">
-                    {item.itemId}
-                  </Text>
-                  <View className="flex-row items-center">
-                    <Text className="text-lg font-semibold text-gray-900">
-                      {item.qty}
-                    </Text>
-                    <Text className="text-sm text-gray-500 ml-1">
-                      {item.uom}
-                    </Text>
-                  </View>
-                </View>
-                
-                <Text className="text-sm text-gray-600 mb-2">
-                  {item.material.spec} {item.material.grade}
-                </Text>
-                
-                <View className="flex-row items-center mb-2">
-                  <Text className="text-xs text-gray-500">
-                    {item.context.scope} • {item.context.level} • {item.context.sheetRef}
-                  </Text>
-                </View>
-                
-                <View className="flex-row items-center justify-between">
-                  <View className="flex-row items-center">
-                    <View className={`w-2 h-2 rounded-full mr-2 ${
-                      item.confidence >= 0.8 
-                        ? "bg-green-500"
-                        : item.confidence >= 0.6
-                        ? "bg-yellow-500"
-                        : "bg-red-500"
-                    }`} />
-                    <Text className="text-xs text-gray-500">
-                      {Math.round(item.confidence * 100)}% confidence
-                    </Text>
-                  </View>
-                  
-                  {item.assumptions.length > 0 && (
-                    <Pressable className="flex-row items-center">
-                      <Ionicons name="information-circle-outline" size={16} color="#6B7280" />
-                      <Text className="text-xs text-gray-500 ml-1">
-                        {item.assumptions.length} assumptions
-                      </Text>
-                    </Pressable>
-                  )}
-                </View>
-              </View>
-            ))
+            <FlatList
+              data={takeoff.lineItems}
+              keyExtractor={(it, idx) => `${it.itemId}-${idx}`}
+              initialNumToRender={10}
+              windowSize={7}
+              renderItem={({ item }) => (
+                <LineItemCard
+                  item={item}
+                  documentsById={Object.fromEntries((project?.documents || []).map(d => [d.id, d]))}
+                  onOpenEvidence={async (docId) => {
+                    const doc = project?.documents.find(d => d.id === docId);
+                    if (!doc) return;
+                    if (!(await Sharing.isAvailableAsync())) return;
+                    await Sharing.shareAsync(doc.uri);
+                  }}
+                />
+              )}
+            />
           )}
         </View>
 
