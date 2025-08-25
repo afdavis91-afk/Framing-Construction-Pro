@@ -1,19 +1,22 @@
 import * as FileSystem from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import { Takeoff, Project, TakeoffLineItem } from "../types/construction";
+import { PricingComparison } from "../pricing/types";
 
 export interface ExportOptions {
-  format: "json" | "csv" | "summary";
+  format: "json" | "csv" | "summary" | "pricing_comparison";
   includeEvidence: boolean;
   includeAssumptions: boolean;
   includeFlags: boolean;
+  includePricing?: boolean;
 }
 
 export class ExportService {
   async exportTakeoff(
     takeoff: Takeoff,
     project: Project,
-    options: ExportOptions
+    options: ExportOptions,
+    pricingComparisons?: PricingComparison[]
   ): Promise<void> {
     try {
       let content: string;
@@ -35,6 +38,11 @@ export class ExportService {
           content = this.generateSummaryExport(takeoff, project, options);
           filename = `${this.sanitizeFilename(project.name)}_takeoff_summary_${takeoff.id}.txt`;
           mimeType = "text/plain";
+          break;
+        case "pricing_comparison":
+          content = this.generatePricingComparisonExport(takeoff, project, options, pricingComparisons || []);
+          filename = `${this.sanitizeFilename(project.name)}_pricing_comparison_${takeoff.id}.csv`;
+          mimeType = "text/csv";
           break;
         default:
           throw new Error("Unsupported export format");
@@ -250,6 +258,86 @@ export class ExportService {
     lines.push(`Fasteners: ${takeoff.wasteRules.fastenersPct}%`);
 
     return lines.join("\n");
+  }
+
+  private generatePricingComparisonExport(
+    takeoff: Takeoff,
+    project: Project,
+    _options: ExportOptions,
+    pricingComparisons: PricingComparison[]
+  ): string {
+    const headers = [
+      "Item ID",
+      "Material Spec",
+      "Quantity",
+      "Unit",
+      "Live Retail Price",
+      "Live Retail Supplier",
+      "Baseline Price",
+      "Price Delta ($)",
+      "Price Delta (%)",
+      "Recommended Option",
+      "Confidence",
+      "Availability",
+      "Lead Time (days)",
+      "Location",
+      "CCI Factor"
+    ];
+
+    const rows = [headers.join(",")];
+
+    // Add project info header
+    const projectInfo = [
+      `# Pricing Comparison Export - ${project.name}`,
+      `# Address: ${project.address || "Not specified"}`,
+      `# Export Date: ${new Date().toLocaleDateString()}`,
+      `# Takeoff ID: ${takeoff.id}`,
+      `# Total Comparisons: ${pricingComparisons.length}`,
+      "",
+    ];
+
+    pricingComparisons.forEach(comparison => {
+      const row = [
+        this.escapeCSV(comparison.lineItemId),
+        this.escapeCSV(comparison.materialSpec),
+        comparison.quantity.toString(),
+        comparison.unit,
+        comparison.liveRetail.bestQuote.totalPrice.toFixed(2),
+        this.escapeCSV(comparison.liveRetail.bestQuote.supplierName),
+        comparison.baseline.cciAdjustedPrice.toFixed(2),
+        comparison.delta.absolute.toFixed(2),
+        comparison.delta.percentage.toFixed(1) + "%",
+        comparison.recommendation.preferredOption.replace("_", " "),
+        (comparison.overallConfidence * 100).toFixed(1) + "%",
+        comparison.liveRetail.marketAvailability.replace("_", " "),
+        comparison.liveRetail.bestQuote.leadTime.toString(),
+        `${comparison.location.city}, ${comparison.location.state}`,
+        comparison.location.costIndex.toFixed(2)
+      ];
+
+      rows.push(row.join(","));
+    });
+
+    // Add summary statistics
+    if (pricingComparisons.length > 0) {
+      const totalLiveRetail = pricingComparisons.reduce((sum, c) => sum + c.liveRetail.bestQuote.totalPrice, 0);
+      const totalBaseline = pricingComparisons.reduce((sum, c) => sum + c.baseline.cciAdjustedPrice, 0);
+      const avgConfidence = pricingComparisons.reduce((sum, c) => sum + c.overallConfidence, 0) / pricingComparisons.length;
+      
+      const summaryRows = [
+        "",
+        "# SUMMARY STATISTICS",
+        `# Total Live Retail: $${totalLiveRetail.toFixed(2)}`,
+        `# Total Baseline: $${totalBaseline.toFixed(2)}`,
+        `# Potential Savings: $${Math.abs(totalBaseline - totalLiveRetail).toFixed(2)}`,
+        `# Average Confidence: ${(avgConfidence * 100).toFixed(1)}%`,
+        `# Items Analyzed: ${pricingComparisons.length}`,
+      ];
+      
+      rows.push(...summaryRows);
+    }
+
+    return projectInfo.join("\n") + rows.join("\n");
   }
 
   private groupLineItemsByMaterial(lineItems: TakeoffLineItem[]): Record<string, TakeoffLineItem[]> {

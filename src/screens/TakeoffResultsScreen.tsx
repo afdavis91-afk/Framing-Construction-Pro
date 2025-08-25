@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { View, Text, Pressable, Modal, Switch, FlatList, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRoute, RouteProp } from "@react-navigation/native";
@@ -8,6 +8,11 @@ import { useConstructionStore } from "../state/constructionStore";
 import { exportService, ExportOptions } from "../services/exportService";
 import LineItemCard from "../components/LineItemCard";
 import * as Sharing from "expo-sharing";
+import { useDualPricingStore, usePricingComparisons, useComparisonSummary } from "../state/dualPricingStore";
+import { pricingOrchestrator } from "../pricing";
+import PricingSummaryCard from "../components/pricing/PricingSummaryCard";
+import PricingComparisonCard from "../components/pricing/PricingComparisonCard";
+import PricingModal from "../components/pricing/PricingModal";
 
 type TakeoffResultsRouteProp = RouteProp<RootStackParamList, "TakeoffResults">;
 
@@ -30,8 +35,54 @@ export default function TakeoffResultsScreen() {
   const [resultTitle, setResultTitle] = useState("");
   const [resultMessage, setResultMessage] = useState("");
   
+  // Pricing state
+  const { 
+    preferences, 
+    selectedComparison, 
+    showPricingModal, 
+    setSelectedComparison, 
+    setShowPricingModal,
+    setComparisons 
+  } = useDualPricingStore();
+  const pricingComparisons = usePricingComparisons(takeoffId);
+  const comparisonSummary = useComparisonSummary(takeoffId);
+  const [showPricingSection, setShowPricingSection] = useState(true);
+  const [isPricingLoading, setIsPricingLoading] = useState(false);
+  
   const project = projects.find(p => p.id === projectId);
   const takeoff = project?.takeoffs.find(t => t.id === takeoffId);
+
+  // Load pricing data when component mounts
+  useEffect(() => {
+    if (takeoff && pricingComparisons.length === 0) {
+      loadPricingData();
+    }
+  }, [takeoff]);
+
+  const loadPricingData = async () => {
+    if (!takeoff) return;
+    
+    setIsPricingLoading(true);
+    try {
+      const comparisons = [];
+      
+      // Get pricing for each line item
+      for (const lineItem of takeoff.lineItems.slice(0, 5)) { // Limit to first 5 for demo
+        try {
+          const comparison = await pricingOrchestrator.getDualPricing(lineItem, preferences);
+          comparisons.push(comparison);
+        } catch (error) {
+          console.warn(`Failed to get pricing for ${lineItem.itemId}:`, error);
+        }
+      }
+      
+      setComparisons(takeoffId, comparisons);
+    } catch (error) {
+      console.error("Failed to load pricing data:", error);
+    } finally {
+      setIsPricingLoading(false);
+    }
+  };
 
   const handleExport = async () => {
     if (!takeoff || !project) return;
@@ -146,6 +197,72 @@ export default function TakeoffResultsScreen() {
               </View>
             </View>
           ))}
+        </View>
+      )}
+
+      {/* Pricing Section */}
+      {showPricingSection && (
+        <View className="p-4">
+          <View className="flex-row items-center justify-between mb-3">
+            <Text className="text-lg font-semibold text-gray-900">Pricing Analysis</Text>
+            <Pressable
+              onPress={() => setShowPricingSection(false)}
+              className="p-1"
+            >
+              <Ionicons name="close" size={20} color="#6B7280" />
+            </Pressable>
+          </View>
+          
+          {isPricingLoading ? (
+            <View className="bg-white p-6 rounded-lg border border-gray-200 items-center">
+              <Ionicons name="time-outline" size={32} color="#6B7280" />
+              <Text className="text-gray-600 mt-2">Loading pricing data...</Text>
+            </View>
+          ) : pricingComparisons.length > 0 ? (
+            <>
+              <PricingSummaryCard
+                totalItems={comparisonSummary.totalItems}
+                averageSavings={comparisonSummary.averageSavings}
+                recommendedTotal={comparisonSummary.recommendedTotal}
+                liveRetailTotal={comparisonSummary.liveRetailTotal}
+                baselineTotal={comparisonSummary.baselineTotal}
+                onViewDetails={() => {
+                  // Could navigate to detailed pricing screen
+                }}
+              />
+              
+              <Text className="text-md font-semibold text-gray-900 mb-2">Price Comparisons</Text>
+              {pricingComparisons.slice(0, 3).map((comparison) => (
+                <PricingComparisonCard
+                  key={comparison.lineItemId}
+                  comparison={comparison}
+                  onPress={() => {
+                    setSelectedComparison(comparison);
+                    setShowPricingModal(true);
+                  }}
+                />
+              ))}
+              
+              {pricingComparisons.length > 3 && (
+                <Pressable className="bg-blue-50 p-3 rounded-lg border border-blue-200 items-center">
+                  <Text className="text-blue-600 font-medium">
+                    View {pricingComparisons.length - 3} more comparisons
+                  </Text>
+                </Pressable>
+              )}
+            </>
+          ) : (
+            <View className="bg-white p-6 rounded-lg border border-gray-200 items-center">
+              <Ionicons name="pricetag-outline" size={32} color="#6B7280" />
+              <Text className="text-gray-600 mt-2">No pricing data available</Text>
+              <Pressable
+                onPress={loadPricingData}
+                className="mt-3 px-4 py-2 bg-blue-500 rounded-lg"
+              >
+                <Text className="text-white font-medium">Load Pricing</Text>
+              </Pressable>
+            </View>
+          )}
         </View>
       )}
 
@@ -394,6 +511,14 @@ export default function TakeoffResultsScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* Pricing Detail Modal */}
+      <PricingModal
+        visible={showPricingModal}
+        onClose={() => setShowPricingModal(false)}
+        comparison={selectedComparison}
+        title="Pricing Comparison Details"
+      />
     </SafeAreaView>
   );
 }

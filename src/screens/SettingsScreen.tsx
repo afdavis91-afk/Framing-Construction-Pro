@@ -7,14 +7,18 @@ import {
   TextInput,
   Switch,
   Alert,
+  Modal,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useConstructionStore } from "../state/constructionStore";
+import { useDualPricingStore } from "../state/dualPricingStore";
+import { getRegionFromState, getCostIndex } from "../pricing/catalog";
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   const { constructionStandards, updateConstructionStandards } = useConstructionStore();
+  const { preferences, setPreferences, setLocation } = useDualPricingStore();
   
   const [studSpacing, setStudSpacing] = useState(constructionStandards.studSpacingDefault.toString());
   const [cornerStuds, setCornerStuds] = useState(constructionStandards.cornerStudCount.toString());
@@ -29,6 +33,15 @@ export default function SettingsScreen() {
   
   const [autoProcess, setAutoProcess] = useState(false);
   const [highConfidenceOnly, setHighConfidenceOnly] = useState(true);
+  
+  // Pricing preferences state
+  const [city, setCity] = useState(preferences.defaultLocation.city);
+  const [state, setState] = useState(preferences.defaultLocation.state);
+  const [enableLiveRetail, setEnableLiveRetail] = useState(preferences.enableLiveRetail);
+  const [enableBaseline, setEnableBaseline] = useState(preferences.enableBaseline);
+  const [confidenceThreshold, setConfidenceThreshold] = useState((preferences.confidenceThreshold * 100).toString());
+  const [budgetBuffer, setBudgetBuffer] = useState(preferences.budgetBuffer.toString());
+  const [showLocationModal, setShowLocationModal] = useState(false);
 
   const handleSaveSettings = () => {
     try {
@@ -47,9 +60,40 @@ export default function SettingsScreen() {
       };
       
       updateConstructionStandards(updatedStandards);
-      Alert.alert("Settings Saved", "Construction standards have been updated.");
+      
+      // Save pricing preferences
+      const updatedPreferences = {
+        enableLiveRetail,
+        enableBaseline,
+        confidenceThreshold: parseFloat(confidenceThreshold) / 100 || 0.7,
+        budgetBuffer: parseFloat(budgetBuffer) || 10,
+      };
+      
+      setPreferences(updatedPreferences);
+      
+      Alert.alert("Settings Saved", "Construction standards and pricing preferences have been updated.");
     } catch (error) {
       Alert.alert("Error", "Failed to save settings. Please check your inputs.");
+    }
+  };
+
+  const handleLocationUpdate = () => {
+    try {
+      const costIndex = getCostIndex(city, state);
+      const region = getRegionFromState(state);
+      
+      const newLocation = {
+        city,
+        state,
+        costIndex,
+        region
+      };
+      
+      setLocation(newLocation);
+      setShowLocationModal(false);
+      Alert.alert("Location Updated", `Pricing location set to ${city}, ${state}`);
+    } catch (error) {
+      Alert.alert("Error", "Failed to update location. Please check your inputs.");
     }
   };
 
@@ -232,22 +276,76 @@ export default function SettingsScreen() {
           <View className="p-4 border-b border-gray-100">
             <Text className="text-lg font-semibold text-gray-900">Processing Options</Text>
             <Text className="text-sm text-gray-500 mt-1">
-              Configure how documents are processed
+              Control how documents are processed
             </Text>
           </View>
           
           <View className="p-4">
             <SwitchRow
-              title="Auto-Process Documents"
-              description="Automatically process documents after upload"
+              title="Auto-process Documents"
+              description="Automatically start takeoff when documents are uploaded"
               value={autoProcess}
               onValueChange={setAutoProcess}
             />
             <SwitchRow
               title="High Confidence Only"
-              description="Only include line items with high confidence scores"
+              description="Only include items with high confidence scores"
               value={highConfidenceOnly}
               onValueChange={setHighConfidenceOnly}
+            />
+          </View>
+        </View>
+
+        {/* Pricing Preferences */}
+        <View className="bg-white mx-4 mt-4 rounded-lg border border-gray-200">
+          <View className="p-4 border-b border-gray-100">
+            <Text className="text-lg font-semibold text-gray-900">Pricing Preferences</Text>
+            <Text className="text-sm text-gray-500 mt-1">
+              Configure dual pricing system settings
+            </Text>
+          </View>
+          
+          <View className="p-4">
+            {/* Location Setting */}
+            <Pressable
+              onPress={() => setShowLocationModal(true)}
+              className="flex-row items-center justify-between py-3 border-b border-gray-100"
+            >
+              <View className="flex-1">
+                <Text className="text-gray-700">Default Location</Text>
+                <Text className="text-sm text-gray-500 mt-1">
+                  {preferences.defaultLocation.city}, {preferences.defaultLocation.state}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+            </Pressable>
+
+            <SwitchRow
+              title="Enable Live Retail Pricing"
+              description="Get real-time pricing from suppliers like Home Depot, Lowe's"
+              value={enableLiveRetail}
+              onValueChange={setEnableLiveRetail}
+            />
+            
+            <SwitchRow
+              title="Enable Baseline Pricing"
+              description="Use RSMeans/CCI adjusted baseline pricing"
+              value={enableBaseline}
+              onValueChange={setEnableBaseline}
+            />
+
+            <SettingRow
+              title="Confidence Threshold"
+              value={confidenceThreshold}
+              onChangeText={setConfidenceThreshold}
+              unit="%"
+            />
+
+            <SettingRow
+              title="Budget Buffer"
+              value={budgetBuffer}
+              onChangeText={setBudgetBuffer}
+              unit="%"
             />
           </View>
         </View>
@@ -266,16 +364,74 @@ export default function SettingsScreen() {
             <View className="flex-row items-start">
               <Ionicons name="information-circle" size={20} color="#3B82F6" />
               <View className="flex-1 ml-2">
-                <Text className="text-blue-800 font-medium">About Construction Standards</Text>
+                <Text className="text-blue-800 font-medium">About Settings</Text>
                 <Text className="text-blue-700 text-sm mt-1">
-                  These settings control how the AI interprets construction documents and calculates quantities. 
-                  Adjust them based on your local building codes and practices.
+                  These settings control how the AI interprets construction documents, calculates quantities, and prices materials. 
+                  Adjust them based on your local building codes, practices, and market conditions.
                 </Text>
               </View>
             </View>
           </View>
         </View>
       </ScrollView>
+
+      {/* Location Modal */}
+      <Modal
+        visible={showLocationModal}
+        animationType="slide"
+        presentationStyle="pageSheet"
+      >
+        <SafeAreaView className="flex-1 bg-white">
+          <View className="flex-row justify-between items-center px-4 py-3 border-b border-gray-200">
+            <Pressable onPress={() => setShowLocationModal(false)}>
+              <Text className="text-blue-500 text-lg">Cancel</Text>
+            </Pressable>
+            <Text className="text-lg font-semibold">Set Location</Text>
+            <Pressable onPress={handleLocationUpdate}>
+              <Text className="text-blue-500 text-lg font-medium">Save</Text>
+            </Pressable>
+          </View>
+
+          <View className="p-4">
+            <Text className="text-lg font-semibold text-gray-900 mb-4">Pricing Location</Text>
+            <Text className="text-sm text-gray-500 mb-4">
+              Set your location for accurate cost indexing and supplier availability.
+            </Text>
+
+            <View className="mb-4">
+              <Text className="text-gray-700 mb-2">City</Text>
+              <TextInput
+                value={city}
+                onChangeText={setCity}
+                placeholder="Enter city name"
+                className="border border-gray-300 rounded-lg px-3 py-3 text-gray-900"
+              />
+            </View>
+
+            <View className="mb-4">
+              <Text className="text-gray-700 mb-2">State</Text>
+              <TextInput
+                value={state}
+                onChangeText={setState}
+                placeholder="Enter state abbreviation (e.g., CA, TX, NY)"
+                className="border border-gray-300 rounded-lg px-3 py-3 text-gray-900"
+                maxLength={2}
+                autoCapitalize="characters"
+              />
+            </View>
+
+            <View className="bg-blue-50 p-4 rounded-lg border border-blue-200">
+              <Text className="text-blue-800 font-medium mb-2">Cost Index Preview</Text>
+              <Text className="text-blue-700 text-sm">
+                {city && state ? 
+                  `${city}, ${state} has a cost index of ${getCostIndex(city, state).toFixed(2)}x national average` :
+                  "Enter city and state to see cost index"
+                }
+              </Text>
+            </View>
+          </View>
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }
