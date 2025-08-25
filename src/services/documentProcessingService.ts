@@ -49,6 +49,7 @@ export class DocumentProcessingService {
           onProgress?.(adjusted);
           store.setProcessingStatus(true, adjusted);
         },
+        project.documents, // Pass all project documents for enrichment
       );
 
       onProgress?.(90);

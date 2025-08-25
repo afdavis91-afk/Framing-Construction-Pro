@@ -6,7 +6,9 @@ import {
   WasteRules,
   ConstructionStandards,
   ProjectDocument,
+  EnrichmentContext,
 } from "../types/construction";
+import { enrichmentService } from "./enrichmentService";
 
 export interface PDFAnalysisResult {
   lineItems: TakeoffLineItem[];
@@ -36,6 +38,7 @@ export class PDFAnalysisService {
     document: ProjectDocument,
     wasteRules: WasteRules,
     onProgress?: (progress: number) => void,
+    projectDocuments?: ProjectDocument[],
   ): Promise<PDFAnalysisResult> {
     try {
       onProgress?.(5);
@@ -101,14 +104,41 @@ export class PDFAnalysisService {
         return acc;
       }, "");
 
-      onProgress?.(85);
+      onProgress?.(70);
 
       // Parse the response robustly
-      const analysisResult = this.parseAnalysisResponse(aiText);
+      const baselineResult = this.parseAnalysisResponse(aiText);
+
+      onProgress?.(80);
+
+      // Apply enrichment if we have project documents
+      if (projectDocuments && projectDocuments.length > 1) {
+        const enrichmentContext: EnrichmentContext = {
+          projectDocuments,
+          baselineAnalysis: baselineResult,
+          constructionStandards: this.constructionStandards,
+        };
+
+        const enrichmentResult = await enrichmentService.enrichAnalysis(
+          baselineResult.lineItems,
+          enrichmentContext,
+          (progress) => onProgress?.(80 + progress * 0.15)
+        );
+
+        // Merge enrichment results back into baseline
+        const enrichedAnalysis = {
+          ...baselineResult,
+          lineItems: enrichmentResult.enrichedLineItems,
+          flags: [...baselineResult.flags, ...enrichmentResult.flags],
+          confidence: Math.max(baselineResult.confidence, enrichmentResult.confidence),
+        };
+
+        onProgress?.(100);
+        return enrichedAnalysis;
+      }
 
       onProgress?.(100);
-
-      return analysisResult;
+      return baselineResult;
     } catch (e) {
       // Friendly fallback with flags
       return this.safeResultWithFlags(

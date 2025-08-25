@@ -44,6 +44,7 @@ export interface TakeoffLineItem {
   assumptions: string[];
   confidence: number;
   evidenceRefs: EvidenceReference[];
+  enrichmentData?: EnrichmentData;
 }
 
 export type UnitOfMeasure = 'EA' | 'LF' | 'SF' | 'BF' | 'LBS';
@@ -109,4 +110,65 @@ export interface ConstructionStandards {
   tIntersectionStudCount: number;
   headerBearing: number;
   wasteFactors: WasteRules;
+}
+
+// Enrichment system types
+export interface EnrichmentData {
+  specCandidates: SpecCandidate[];
+  scheduleCandidates: ScheduleCandidate[];
+  calloutResolutions: CalloutResolution[];
+  confidenceBoost: number;
+  enrichmentFlags: EnrichmentFlag[];
+}
+
+export interface SpecCandidate {
+  id: string;
+  source: string;
+  specification: string;
+  confidence: number;
+  documentId: string;
+  pageNumber: number;
+  coordinates?: [number, number, number, number];
+}
+
+export interface ScheduleCandidate {
+  id: string;
+  scheduleType: string;
+  items: ScheduleItem[];
+  documentId: string;
+  pageNumber: number;
+  confidence: number;
+}
+
+export interface ScheduleItem {
+  mark: string;
+  description: string;
+  size?: string;
+  material?: string;
+  quantity?: number;
+}
+
+export interface CalloutResolution {
+  callout: string;
+  resolvedTo: string;
+  confidence: number;
+  sourceDocument: string;
+  targetDocument: string;
+}
+
+export interface EnrichmentFlag {
+  type: EnrichmentFlagType;
+  message: string;
+  severity: FlagSeverity;
+  sheets: string[];
+  moduleSource: string;
+  resolved: boolean;
+}
+
+export type EnrichmentFlagType = 'SPEC_FOUND' | 'SCHEDULE_MATCHED' | 'CALLOUT_RESOLVED' | 'EVIDENCE_ENHANCED' | 'CONFIDENCE_IMPROVED';
+
+export interface EnrichmentContext {
+  projectDocuments: ProjectDocument[];
+  baselineAnalysis: any;
+  constructionStandards: ConstructionStandards;
 }

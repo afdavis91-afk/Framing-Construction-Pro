@@ -66,6 +66,14 @@ export default function LineItemCard({
                 </Text>
               </View>
             )}
+            {item.enrichmentData && (
+              <View className="flex-row items-center mr-3">
+                <Ionicons name="sparkles" size={16} color="#10B981" />
+                <Text className="text-xs text-green-600 ml-1">
+                  Enhanced
+                </Text>
+              </View>
+            )}
             <Ionicons name={expanded ? "chevron-up" : "chevron-down"} size={18} color="#9CA3AF" />
           </View>
         </View>
@@ -121,9 +129,63 @@ export default function LineItemCard({
             )}
           </View>
 
+          {/* Enrichment Results */}
+          {item.enrichmentData && (
+            <View className="mb-3">
+              <Text className="text-sm font-semibold text-gray-900 mb-2">Enrichment Results</Text>
+              
+              {item.enrichmentData.specCandidates.length > 0 && (
+                <View className="mb-2">
+                  <Text className="text-xs font-medium text-green-700 mb-1">Specifications Found:</Text>
+                  {item.enrichmentData.specCandidates.map((spec, idx) => (
+                    <View key={idx} className="flex-row items-center justify-between py-1">
+                      <Text className="text-xs text-gray-700 flex-1">{spec.specification}</Text>
+                      <Text className="text-xs text-green-600 ml-2">{Math.round(spec.confidence * 100)}%</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {item.enrichmentData.scheduleCandidates.length > 0 && (
+                <View className="mb-2">
+                  <Text className="text-xs font-medium text-blue-700 mb-1">Schedule Matches:</Text>
+                  {item.enrichmentData.scheduleCandidates.map((schedule, idx) => (
+                    <View key={idx} className="py-1">
+                      <Text className="text-xs text-gray-700">{schedule.scheduleType}</Text>
+                      <Text className="text-xs text-blue-600">{Math.round(schedule.confidence * 100)}% match</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {item.enrichmentData.calloutResolutions.length > 0 && (
+                <View className="mb-2">
+                  <Text className="text-xs font-medium text-purple-700 mb-1">Callouts Resolved:</Text>
+                  {item.enrichmentData.calloutResolutions.map((callout, idx) => (
+                    <View key={idx} className="py-1">
+                      <Text className="text-xs text-gray-700">{callout.callout} → {callout.resolvedTo}</Text>
+                      <Text className="text-xs text-purple-600">{Math.round(callout.confidence * 100)}% confidence</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {item.enrichmentData.confidenceBoost > 0 && (
+                <View className="bg-green-50 px-2 py-1 rounded">
+                  <Text className="text-xs text-green-700">
+                    Confidence boosted by +{Math.round(item.enrichmentData.confidenceBoost * 100)}%
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
+
           {/* Confidence note */}
           <View className={`self-start px-2 py-1 rounded-full ${confidenceBadgeBg}`}>
-            <Text className={`text-xs ${confidenceBadgeText}`}>Model confidence {Math.round(item.confidence * 100)}%</Text>
+            <Text className={`text-xs ${confidenceBadgeText}`}>
+              Model confidence {Math.round(item.confidence * 100)}%
+              {item.enrichmentData?.confidenceBoost ? " (enhanced)" : ""}
+            </Text>
           </View>
         </View>
       )}
