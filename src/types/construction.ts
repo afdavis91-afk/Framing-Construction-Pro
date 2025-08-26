@@ -24,13 +24,22 @@ export type DocumentType = 'architectural' | 'structural' | 'specifications' | '
 
 export type ProcessingStatus = 'pending' | 'processing' | 'completed' | 'failed';
 
+export interface ProjectInfo {
+  name: string;
+  address: string;
+  levels: string[];
+  buildingCode?: string;
+  seismicCategory?: string;
+  windCategory?: string;
+}
+
 export interface Takeoff {
-  id: string;
-  projectId: string;
-  createdAt: Date;
-  updatedAt: Date;
-  lineItems: TakeoffLineItem[];
-  wasteRules: WasteRules;
+  project: ProjectInfo;
+  wallTypes: WallType[];
+  takeoff: TakeoffLineItem[];
+  // Enhanced schedules for comprehensive material tracking
+  connectorSchedules: ConnectorSchedule[];
+  fastenerSchedules: FastenerSchedule[];
   flags: TakeoffFlag[];
   confidence: number;
 }
@@ -45,6 +54,15 @@ export interface TakeoffLineItem {
   confidence: number;
   evidenceRefs: EvidenceReference[];
   enrichmentData?: EnrichmentData;
+  // Enhanced fields for comprehensive tracking
+  quantificationRule?: QuantificationRule;
+  waste?: MaterialWaste;
+  stockLength?: number;
+  stockLengthAssumption?: string;
+  cornerStuds?: number;
+  tIntersectionStuds?: number;
+  openingSubtractions?: number;
+  nailingSchedule?: FastenerSchedule;
 }
 
 export type UnitOfMeasure = 'EA' | 'LF' | 'SF' | 'BF' | 'LBS';
@@ -55,6 +73,28 @@ export interface MaterialSpec {
   size?: string;
   species?: string;
   treatment?: string;
+  // Enhanced fields for comprehensive material capture
+  thickness?: number;
+  width?: number;
+  height?: number;
+  length?: number;
+  plyCount?: number;
+  nailingPattern?: string;
+  fastenerType?: string;
+  fastenerSize?: string;
+  connectorType?: string;
+  anchorSpec?: string;
+  // Sheathing specific fields
+  sheathingGrade?: string;
+  edgeSpacing?: string;
+  fieldSpacing?: string;
+  // Header specific fields
+  headerType?: string;
+  bearingLength?: number;
+  // Blocking specific fields
+  blockingPurpose?: string;
+  fireRating?: string;
+  soundRating?: string;
 }
 
 export interface ItemContext {
@@ -102,6 +142,16 @@ export interface WallType {
   sheathing: string;
   fireRating?: string;
   description: string;
+  // Enhanced fields for comprehensive wall type specification
+  sheathingThickness?: number;
+  sheathingGrade?: string;
+  sheathingNailing?: string;
+  gypLayers?: number;
+  soundRating?: string;
+  typicalPlateHeight?: number;
+  cornerStudCount?: number;
+  tIntersectionStudCount?: number;
+  openingThreshold?: number;
 }
 
 export interface ConstructionStandards {
@@ -171,4 +221,41 @@ export interface EnrichmentContext {
   projectDocuments: ProjectDocument[];
   baselineAnalysis: any;
   constructionStandards: ConstructionStandards;
+}
+
+export interface ConnectorSchedule {
+  mark: string;
+  type: string;
+  description: string;
+  size?: string;
+  material?: string;
+  quantity?: number;
+  location?: string;
+  sheetRef?: string;
+}
+
+export interface FastenerSchedule {
+  type: string;
+  size: string;
+  spacing: string;
+  pattern: string;
+  quantity?: number;
+  galvanized?: boolean;
+  sheetRef?: string;
+}
+
+export interface QuantificationRule {
+  ruleType: string;
+  description: string;
+  formula?: string;
+  assumptions: string[];
+  source: string;
+}
+
+export interface MaterialWaste {
+  materialType: string;
+  wastePercentage: number;
+  appliedQuantity: number;
+  wasteQuantity: number;
+  source: string;
 }
