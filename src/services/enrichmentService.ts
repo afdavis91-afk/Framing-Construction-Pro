@@ -32,6 +32,10 @@ export class EnrichmentService {
       new SpecHarvesterModule(),
       new ScheduleExtractorModule(),
       new CalloutResolverModule(),
+      new SystemsLinkerModule(),
+      new HangerAndBlockingEnricherModule(),
+      new SheathingFastenerEnricherModule(),
+      new ConnectorScheduleMergerModule(),
     ];
   }
 
@@ -441,6 +445,312 @@ class CalloutResolverModule implements EnrichmentModule {
       confidence: calloutsResolved / lineItems.length,
     };
   }
+}
+
+// Link items to systems (joist/roof/sheathing)
+class SystemsLinkerModule implements EnrichmentModule {
+  name = "SystemsLinker";
+  async process(lineItems: TakeoffLineItem[], context: EnrichmentContext, onProgress?: (p: number) => void) {
+    const enriched = [...lineItems];
+    const flags: TakeoffFlag[] = [];
+    let linked = 0;
+    const total = Math.max(1, lineItems.length);
+
+    for (let i = 0; i < lineItems.length; i++) {
+      const item = lineItems[i];
+      const sys = matchSystem(item, context);
+      if (sys) {
+        const idx = enriched.findIndex(e => e.itemId === item.itemId);
+        if (idx !== -1) {
+          enriched[idx] = {
+            ...enriched[idx],
+            assumptions: [...(enriched[idx].assumptions || []), `System match: ${sys.type}:${sys.id}`],
+            enrichmentData: {
+              ...enriched[idx].enrichmentData,
+              enrichmentFlags: [
+                ...((enriched[idx].enrichmentData?.enrichmentFlags) || []),
+                {
+                  type: "EVIDENCE_ENHANCED",
+                  message: `Matched to ${sys.type} system ${sys.id}`,
+                  severity: "low",
+                  sheets: [],
+                  moduleSource: this.name,
+                  resolved: true,
+                },
+              ],
+              specCandidates: enriched[idx].enrichmentData?.specCandidates || [],
+              scheduleCandidates: enriched[idx].enrichmentData?.scheduleCandidates || [],
+              calloutResolutions: enriched[idx].enrichmentData?.calloutResolutions || [],
+              confidenceBoost: (enriched[idx].enrichmentData?.confidenceBoost || 0) + 0.08,
+            },
+          };
+          linked++;
+        }
+      }
+      onProgress?.((i + 1) / total * 100);
+    }
+
+    if (linked === 0) {
+      flags.push({
+        type: "MISSING_INFO",
+        message: "No systems matched to items",
+        severity: "low",
+        sheets: [],
+        resolved: false,
+      });
+    }
+
+    return { enrichedLineItems: enriched, flags, confidence: linked / total };
+  }
+}
+
+// Enrich from hangers/bridging details on joist/rafter systems
+class HangerAndBlockingEnricherModule implements EnrichmentModule {
+  name = "HangerAndBlockingEnricher";
+  async process(lineItems: TakeoffLineItem[], context: EnrichmentContext, onProgress?: (p: number) => void) {
+    const enriched = [...lineItems];
+    const flags: TakeoffFlag[] = [];
+    let improved = 0;
+
+    for (let i = 0; i < lineItems.length; i++) {
+      const item = lineItems[i];
+      const sys = matchSystem(item, context);
+      if (sys && (sys.type === "joist" || sys.type === "roof")) {
+        const idx = enriched.findIndex(e => e.itemId === item.itemId);
+        if (idx !== -1) {
+          const hangerMsg = (sys.data?.hangerType || sys.data?.hangerSize)
+            ? `Hanger ${sys.data?.hangerType || ''} ${sys.data?.hangerSize || ''}`.trim()
+            : null;
+
+          const blockingCount = calcBlocking(sys.data?.joistLength, sys.data?.blockingSpacing);
+          const derivations: string[] = [];
+          if (hangerMsg) derivations.push(hangerMsg);
+          if (blockingCount) derivations.push(`Blocking count ~ ${blockingCount}`);
+
+          if (derivations.length > 0) {
+            enriched[idx] = {
+              ...enriched[idx],
+              assumptions: [...(enriched[idx].assumptions || []), ...derivations],
+              enrichmentData: {
+                ...enriched[idx].enrichmentData,
+                enrichmentFlags: [
+                  ...((enriched[idx].enrichmentData?.enrichmentFlags) || []),
+                  {
+                    type: "EVIDENCE_ENHANCED",
+                    message: `Applied system-derived details (${derivations.join(", ")})`,
+                    severity: "low",
+                    sheets: [],
+                    moduleSource: this.name,
+                    resolved: true,
+                  },
+                ],
+                specCandidates: enriched[idx].enrichmentData?.specCandidates || [],
+                scheduleCandidates: enriched[idx].enrichmentData?.scheduleCandidates || [],
+                calloutResolutions: enriched[idx].enrichmentData?.calloutResolutions || [],
+                confidenceBoost: (enriched[idx].enrichmentData?.confidenceBoost || 0) + 0.07,
+              },
+            };
+            improved++;
+          } else {
+            flags.push({
+              type: "MISSING_INFO",
+              message: `System matched but missing hanger/blocking specifics for ${sys.id}`,
+              severity: "low",
+              sheets: [],
+              resolved: false,
+            });
+          }
+        }
+      }
+      onProgress?.(((i + 1) / Math.max(1, lineItems.length)) * 100);
+    }
+
+    return { enrichedLineItems: enriched, flags, confidence: improved / Math.max(1, lineItems.length) };
+  }
+}
+
+// Compute fastener quantities from sheathing systems patterns
+class SheathingFastenerEnricherModule implements EnrichmentModule {
+  name = "SheathingFastenerEnricher";
+  async process(lineItems: TakeoffLineItem[], context: EnrichmentContext, onProgress?: (p: number) => void) {
+    const enriched = [...lineItems];
+    const flags: TakeoffFlag[] = [];
+    let updated = 0;
+
+    for (let i = 0; i < lineItems.length; i++) {
+      const item = lineItems[i];
+      const sys = matchSheathing(item, context);
+      if (sys) {
+        const idx = enriched.findIndex(e => e.itemId === item.itemId);
+        const spacing = parseSpacing(sys.nailingPattern || `${sys.edgeSpacing || ''}/${sys.fieldSpacing || ''}`);
+        const sheetArea = (sys.width && sys.length) ? (Number(sys.width) * Number(sys.length)) : null;
+        let qtyEstimate: number | undefined = undefined;
+        if (sheetArea && item.uom === "SF" && typeof item.qty === "number" && spacing) {
+          const sheets = Math.max(1, Math.ceil(item.qty / sheetArea));
+          qtyEstimate = estimateFastenersPerSheet(spacing) * sheets;
+        }
+
+        if (idx !== -1) {
+          enriched[idx] = {
+            ...enriched[idx],
+            nailingSchedule: {
+              ...(enriched[idx].nailingSchedule || {}),
+              type: enriched[idx].nailingSchedule?.type || "Nails",
+              size: enriched[idx].nailingSchedule?.size || (sys.fastenerSize || "8d"),
+              spacing: enriched[idx].nailingSchedule?.spacing || (spacing ? `${spacing.edge}/${spacing.field}` : ""),
+              pattern: enriched[idx].nailingSchedule?.pattern || (sys.nailingPattern || ""),
+              quantity: enriched[idx].nailingSchedule?.quantity || qtyEstimate,
+              galvanized: enriched[idx].nailingSchedule?.galvanized || false,
+              sheetRef: enriched[idx].nailingSchedule?.sheetRef || undefined,
+            },
+            enrichmentData: {
+              ...enriched[idx].enrichmentData,
+              enrichmentFlags: [
+                ...((enriched[idx].enrichmentData?.enrichmentFlags) || []),
+                {
+                  type: qtyEstimate ? "EVIDENCE_ENHANCED" : "CONFIDENCE_IMPROVED",
+                  message: qtyEstimate ? `Computed fastener qty ≈ ${qtyEstimate}` : "Insufficient data to compute fasteners",
+                  severity: qtyEstimate ? "low" : "medium",
+                  sheets: [],
+                  moduleSource: this.name,
+                  resolved: Boolean(qtyEstimate),
+                },
+              ],
+              specCandidates: enriched[idx].enrichmentData?.specCandidates || [],
+              scheduleCandidates: enriched[idx].enrichmentData?.scheduleCandidates || [],
+              calloutResolutions: enriched[idx].enrichmentData?.calloutResolutions || [],
+              confidenceBoost: (enriched[idx].enrichmentData?.confidenceBoost || 0) + (qtyEstimate ? 0.1 : 0.03),
+            },
+          };
+          updated++;
+        }
+      }
+      onProgress?.(((i + 1) / Math.max(1, lineItems.length)) * 100);
+    }
+
+    return { enrichedLineItems: enriched, flags, confidence: updated / Math.max(1, lineItems.length) };
+  }
+}
+
+// Merge connector and fastener schedules into items
+class ConnectorScheduleMergerModule implements EnrichmentModule {
+  name = "ConnectorScheduleMerger";
+  async process(lineItems: TakeoffLineItem[], context: EnrichmentContext, onProgress?: (p: number) => void) {
+    const enriched = [...lineItems];
+    const flags: TakeoffFlag[] = [];
+
+    const connectors = (context.baselineAnalysis?.connectorSchedules || []) as any[];
+    const fasteners = (context.baselineAnalysis?.fastenerSchedules || []) as any[];
+
+    let matches = 0;
+    for (let i = 0; i < lineItems.length; i++) {
+      const item = lineItems[i];
+      const idx = enriched.findIndex(e => e.itemId === item.itemId);
+      if (idx === -1) continue;
+
+      const matchedConnectors = connectors.filter(c =>
+        (c.sheetRef && c.sheetRef === item.context.sheetRef) ||
+        (c.type && item.material.connectorType && c.type.toLowerCase().includes(String(item.material.connectorType).toLowerCase()))
+      );
+
+      const matchedFasteners = fasteners.filter(f =>
+        (f.sheetRef && f.sheetRef === item.context.sheetRef) ||
+        (f.type && item.material.fastenerType && f.type.toLowerCase().includes(String(item.material.fastenerType).toLowerCase()))
+      );
+
+      if (matchedConnectors.length > 0 || matchedFasteners.length > 0) {
+        enriched[idx] = {
+          ...enriched[idx],
+          enrichmentData: {
+            ...enriched[idx].enrichmentData,
+            scheduleCandidates: [
+              ...((enriched[idx].enrichmentData?.scheduleCandidates) || []),
+              ...matchedConnectors.map((mc: any) => ({ id: mc.mark || mc.type, scheduleType: "Connector", items: [], documentId: mc.sheetRef || "", pageNumber: 0, confidence: 0.9 })),
+              ...matchedFasteners.map((mf: any) => ({ id: mf.type, scheduleType: "Fastener", items: [], documentId: mf.sheetRef || "", pageNumber: 0, confidence: 0.85 })),
+            ],
+            confidenceBoost: (enriched[idx].enrichmentData?.confidenceBoost || 0) + 0.12,
+            specCandidates: enriched[idx].enrichmentData?.specCandidates || [],
+            calloutResolutions: enriched[idx].enrichmentData?.calloutResolutions || [],
+            enrichmentFlags: [
+              ...((enriched[idx].enrichmentData?.enrichmentFlags) || []),
+              {
+                type: "EVIDENCE_ENHANCED",
+                message: `Merged ${matchedConnectors.length} connectors and ${matchedFasteners.length} fasteners`,
+                severity: "low",
+                sheets: [],
+                moduleSource: this.name,
+                resolved: true,
+              },
+            ],
+          },
+        };
+        matches++;
+      }
+      onProgress?.(((i + 1) / Math.max(1, lineItems.length)) * 100);
+    }
+
+    return { enrichedLineItems: enriched, flags: [] as unknown as TakeoffFlag[], confidence: matches / Math.max(1, lineItems.length) };
+  }
+}
+
+// Helpers
+function matchSystem(item: TakeoffLineItem, context: EnrichmentContext): { id: string; type: "joist"|"roof"|"sheathing"; data: any } | null {
+  const level = (item.context.level || "").toLowerCase();
+  const scope = (item.context.scope || "").toLowerCase();
+
+  const joists = (context.baselineAnalysis?.joistSystems || []) as any[];
+  const roofs = (context.baselineAnalysis?.roofFraming || []) as any[];
+  const sheathing = (context.baselineAnalysis?.sheathingSystems || []) as any[];
+
+  const j = joists.find(js =>
+    (js.description?.toLowerCase().includes(scope) || scope.includes("joist"))
+  );
+  if (j) return { id: j.id, type: "joist", data: j };
+
+  const r = roofs.find(rf =>
+    (rf.description?.toLowerCase().includes(scope) || scope.includes("rafter") || scope.includes("roof"))
+  );
+  if (r) return { id: r.id, type: "roof", data: r };
+
+  const s = sheathing.find(sh =>
+    (sh.description?.toLowerCase().includes(scope) || (item.material.sheathingGrade || item.material.nailingPattern))
+  );
+  if (s) return { id: s.id, type: "sheathing", data: s };
+
+  return null;
+}
+
+function matchSheathing(item: TakeoffLineItem, context: EnrichmentContext): any | null {
+  const sheathing = (context.baselineAnalysis?.sheathingSystems || []) as any[];
+  const sheetRef = item.context.sheetRef?.toLowerCase() || "";
+  return sheathing.find(sh =>
+    (sh.sheetRef && String(sh.sheetRef).toLowerCase() === sheetRef) ||
+    (item.material.sheathingGrade && sh.grade && String(sh.grade).toLowerCase() === String(item.material.sheathingGrade).toLowerCase()) ||
+    (item.material.nailingPattern && sh.nailingPattern && String(sh.nailingPattern).toLowerCase() === String(item.material.nailingPattern).toLowerCase())
+  ) || null;
+}
+
+function parseSpacing(pattern: string | undefined): { edge: number; field: number } | null {
+  if (!pattern) return null;
+  const m = pattern.replace(/\s|\"|in\.|inches/gi, "").match(/(\d+)[\/x-]?(\d+)?/);
+  if (!m) return null;
+  const edge = Number(m[1]);
+  const field = Number(m[2] || m[1]);
+  if (isNaN(edge) || isNaN(field)) return null;
+  return { edge, field };
+}
+
+function estimateFastenersPerSheet(spacing: { edge: number; field: number }): number {
+  // Rough heuristic: perimeter nails every edge inches around 4x8, field nails on grid
+  const sheetW = 48; const sheetL = 96; // inches
+  const perim = Math.floor((sheetW * 2 + sheetL * 2) / spacing.edge);
+  const grid = Math.floor((sheetW / spacing.field) * (sheetL / spacing.field));
+  return perim + grid;
+}
+
+function calcBlocking(joistLength?: number, blockingSpacing?: number): number | undefined {
+  if (!joistLength || !blockingSpacing || blockingSpacing <= 0) return undefined;
+  return Math.max(0, Math.ceil(joistLength / blockingSpacing) - 1);
 }
 
 export const enrichmentService = new EnrichmentService();
