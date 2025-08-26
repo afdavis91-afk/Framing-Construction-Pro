@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { createRobustJSONStorage, validateConstructionState } from '../utils/storageUtils';
 import { Project, Takeoff, ProjectDocument, ConstructionStandards } from '../types/construction';
 
 interface ConstructionState {
@@ -269,7 +269,12 @@ export const useConstructionStore = create<ConstructionState>()(
     }),
     {
       name: 'construction-storage',
-      storage: createJSONStorage(() => AsyncStorage),
+      storage: createJSONStorage(() => createRobustJSONStorage({
+        validateState: validateConstructionState,
+        onError: (error, key) => {
+          console.warn(`[ConstructionStore] Storage error for ${key}:`, error.message);
+        }
+      })),
       partialize: (state) => ({
         projects: state.projects,
         constructionStandards: state.constructionStandards,

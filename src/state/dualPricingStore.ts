@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { createRobustJSONStorage, validatePricingPreferences } from "../utils/storageUtils";
 import { 
   PricingComparison, 
   PricingPreferences, 
@@ -197,7 +197,12 @@ export const useDualPricingStore = create<DualPricingState>()(
     }),
     {
       name: "dual-pricing-storage",
-      storage: createJSONStorage(() => AsyncStorage),
+      storage: createJSONStorage(() => createRobustJSONStorage({
+        validateState: validatePricingPreferences,
+        onError: (error, key) => {
+          console.warn(`[DualPricingStore] Storage error for ${key}:`, error.message);
+        }
+      })),
       partialize: (state) => ({
         preferences: state.preferences,
         comparisons: state.comparisons,
