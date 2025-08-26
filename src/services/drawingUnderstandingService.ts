@@ -770,6 +770,7 @@ Focus on:
     } catch (error) {
       console.warn("[DrawingUnderstanding] Failed to extract wall entities from tile:", error);
     }
+    }
 
     return wallEntities;
   }
@@ -864,6 +865,7 @@ Focus on:
       }
     } catch (error) {
       console.warn("[DrawingUnderstanding] Failed to extract opening entities from tile:", error);
+    }
     }
 
     return openingEntities;
@@ -962,6 +964,7 @@ Focus on:
     } catch (error) {
       console.warn("[DrawingUnderstanding] Failed to extract sheathing entities from tile:", error);
     }
+    }
 
     return sheathingEntities;
   }
@@ -1056,6 +1059,7 @@ Focus on:
       }
     } catch (error) {
       console.warn("[DrawingUnderstanding] Failed to extract connector entities from tile:", error);
+    }
     }
 
     return connectorEntities;

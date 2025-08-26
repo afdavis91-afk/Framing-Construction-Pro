@@ -422,7 +422,7 @@ export interface GeoEntity {
   };
 }
 
-export type EntityType = 'wall' | 'opening' | 'grid' | 'dimension' | 'framing_member' | 'symbol' | 'room' | 'text_label';
+export type EntityType = 'wall' | 'opening' | 'grid' | 'dimension' | 'framing_member' | 'symbol' | 'room' | 'text_label' | 'connector' | 'fastener';
 
 export interface WallPolyline extends GeoEntity {
   type: 'wall';
