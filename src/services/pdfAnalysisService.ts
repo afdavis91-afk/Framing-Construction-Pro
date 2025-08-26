@@ -16,6 +16,10 @@ import {
   FastenerSchedule,
   WallType,
   ProjectInfo,
+  // Add missing imports for new systems
+  JoistSystem,
+  RoofFraming,
+  SheathingSystem,
 } from "../types/construction";
 import { enrichmentService } from "./enrichmentService";
 
@@ -305,6 +309,11 @@ export class PDFAnalysisService {
       `Sheathing: ${wasteRules.sheathingPct}%`,
       `Blocking: ${wasteRules.blockingPct}%`,
       `Fasteners: ${wasteRules.fastenersPct}%`,
+      // Enhanced waste rules for new systems
+      `Joists: ${wasteRules.joistsPct || 5}%`,
+      `Roof Framing: ${wasteRules.roofFramingPct || 5}%`,
+      `Floor/Deck Sheathing: ${wasteRules.floorSheathingPct || wasteRules.sheathingPct}%`,
+      `Roof Sheathing: ${wasteRules.roofSheathingPct || wasteRules.sheathingPct}%`,
     ].join("\n");
 
     const schema = `{
@@ -579,235 +588,302 @@ export class PDFAnalysisService {
       const parsed = JSON.parse(jsonText);
 
       const lineItems: TakeoffLineItem[] = Array.isArray(parsed.takeoff)
-        ? parsed.takeoff.map((item: any) => ({
-            itemId: item.itemId || `ITEM_${Date.now()}`,
-            uom: item.uom || "EA",
-            qty: Number(item.qty) || 0,
-            material: {
-              spec: item.material?.spec || "Unknown",
-              grade: item.material?.grade || "Standard",
-              size: item.material?.size,
-              species: item.material?.species,
-              treatment: item.material?.treatment,
-              // Enhanced material fields
-              thickness: item.material?.thickness,
-              width: item.material?.width,
-              height: item.material?.height,
-              length: item.material?.length,
-              plyCount: item.material?.plyCount,
-              nailingPattern: item.material?.nailingPattern,
-              fastenerType: item.material?.fastenerType,
-              fastenerSize: item.material?.fastenerSize,
-              connectorType: item.material?.connectorType,
-              anchorSpec: item.material?.anchorSpec,
-              sheathingGrade: item.material?.sheathingGrade,
-              edgeSpacing: item.material?.edgeSpacing,
-              fieldSpacing: item.material?.fieldSpacing,
-              headerType: item.material?.headerType,
-              bearingLength: item.material?.bearingLength,
-              blockingPurpose: item.material?.blockingPurpose,
-              fireRating: item.material?.fireRating,
-              soundRating: item.material?.soundRating,
-            },
-            context: {
-              scope: item.context?.scope || "Unknown",
-              wallType: item.context?.wallType,
-              level: item.context?.level || "L1",
-              sheetRef: item.context?.sheetRef || "Unknown",
-              viewRef: item.context?.viewRef || "Plan",
-              bbox: item.context?.bbox,
-              sourceNotes: item.context?.sourceNotes || [],
-            },
-            assumptions: item.assumptions || [],
-            confidence: Math.max(0, Math.min(1, Number(item.confidence) || 0.5)),
-            evidenceRefs: Array.isArray(item.evidenceRefs)
-              ? item.evidenceRefs.map((ref: any) => ({
-                  documentId: ref.documentId || "unknown",
-                  pageNumber: Number(ref.pageNumber) || 1,
-                  coordinates: ref.coordinates,
-                  description: ref.description || "No description",
-                }))
-              : [],
-            // Enhanced fields
-            quantificationRule: item.quantificationRule ? {
-              ruleType: item.quantificationRule.ruleType || "",
-              description: item.quantificationRule.description || "",
-              formula: item.quantificationRule.formula,
-              assumptions: item.quantificationRule.assumptions || [],
-              source: item.quantificationRule.source || "",
-            } : undefined,
-            waste: item.waste ? {
-              materialType: item.waste.materialType || "",
-              wastePercentage: Number(item.waste.wastePercentage) || 0,
-              appliedQuantity: Number(item.waste.appliedQuantity) || 0,
-              wasteQuantity: Number(item.waste.wasteQuantity) || 0,
-              source: item.waste.source || "",
-            } : undefined,
-            stockLength: item.stockLength ? Number(item.stockLength) : undefined,
-            stockLengthAssumption: item.stockLengthAssumption,
-            cornerStuds: item.cornerStuds ? Number(item.cornerStuds) : undefined,
-            tIntersectionStuds: item.tIntersectionStuds ? Number(item.tIntersectionStuds) : undefined,
-            openingSubtractions: item.openingSubtractions ? Number(item.openingSubtractions) : undefined,
-            nailingSchedule: item.nailingSchedule ? {
-              type: item.nailingSchedule.type || "",
-              size: item.nailingSchedule.size || "",
-              spacing: item.nailingSchedule.spacing || "",
-              pattern: item.nailingSchedule.pattern || "",
-              quantity: item.nailingSchedule.quantity ? Number(item.nailingSchedule.quantity) : undefined,
-              galvanized: Boolean(item.nailingSchedule.galvanized),
-              sheetRef: item.nailingSchedule.sheetRef,
-            } : undefined,
-          }))
+        ? parsed.takeoff.map((item: any) => {
+            try {
+              return {
+                itemId: item.itemId || `ITEM_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+                uom: item.uom || "EA",
+                qty: Number(item.qty) || 0,
+                material: {
+                  spec: item.material?.spec || "Unknown",
+                  grade: item.material?.grade || "Standard",
+                  size: item.material?.size,
+                  species: item.material?.species,
+                  treatment: item.material?.treatment,
+                  // Enhanced material fields
+                  thickness: item.material?.thickness ? Number(item.material.thickness) : undefined,
+                  width: item.material?.width ? Number(item.material.width) : undefined,
+                  height: item.material?.height ? Number(item.material.height) : undefined,
+                  length: item.material?.length ? Number(item.material.length) : undefined,
+                  plyCount: item.material?.plyCount ? Number(item.material.plyCount) : undefined,
+                  nailingPattern: item.material?.nailingPattern,
+                  fastenerType: item.material?.fastenerType,
+                  fastenerSize: item.material?.fastenerSize,
+                  connectorType: item.material?.connectorType,
+                  anchorSpec: item.material?.anchorSpec,
+                  sheathingGrade: item.material?.sheathingGrade,
+                  edgeSpacing: item.material?.edgeSpacing,
+                  fieldSpacing: item.material?.fieldSpacing,
+                  headerType: item.material?.headerType,
+                  bearingLength: item.material?.bearingLength ? Number(item.material.bearingLength) : undefined,
+                  blockingPurpose: item.material?.blockingPurpose,
+                  fireRating: item.material?.fireRating,
+                  soundRating: item.material?.soundRating,
+                },
+                context: {
+                  scope: item.context?.scope || "Unknown",
+                  wallType: item.context?.wallType,
+                  level: item.context?.level || "L1",
+                  sheetRef: item.context?.sheetRef || "Unknown",
+                  viewRef: item.context?.viewRef || "Plan",
+                  bbox: item.context?.bbox,
+                  sourceNotes: item.context?.sourceNotes || [],
+                },
+                assumptions: item.assumptions || [],
+                confidence: Math.max(0, Math.min(1, Number(item.confidence) || 0.5)),
+                evidenceRefs: Array.isArray(item.evidenceRefs)
+                  ? item.evidenceRefs.map((ref: any) => ({
+                      documentId: ref.documentId || "unknown",
+                      pageNumber: Number(ref.pageNumber) || 1,
+                      coordinates: ref.coordinates,
+                      description: ref.description || "No description",
+                    }))
+                  : [],
+                // Enhanced fields
+                quantificationRule: item.quantificationRule ? {
+                  ruleType: item.quantificationRule.ruleType || "",
+                  description: item.quantificationRule.description || "",
+                  formula: item.quantificationRule.formula,
+                  assumptions: item.quantificationRule.assumptions || [],
+                  source: item.quantificationRule.source || "",
+                } : undefined,
+                waste: item.waste ? {
+                  materialType: item.waste.materialType || "",
+                  wastePercentage: Number(item.waste.wastePercentage) || 0,
+                  appliedQuantity: Number(item.waste.appliedQuantity) || 0,
+                  wasteQuantity: Number(item.waste.wasteQuantity) || 0,
+                  source: item.waste.source || "",
+                } : undefined,
+                stockLength: item.stockLength ? Number(item.stockLength) : undefined,
+                stockLengthAssumption: item.stockLengthAssumption,
+                cornerStuds: item.cornerStuds ? Number(item.cornerStuds) : undefined,
+                tIntersectionStuds: item.tIntersectionStuds ? Number(item.tIntersectionStuds) : undefined,
+                openingSubtractions: item.openingSubtractions ? Number(item.openingSubtractions) : undefined,
+                nailingSchedule: item.nailingSchedule ? {
+                  type: item.nailingSchedule.type || "",
+                  size: item.nailingSchedule.size || "",
+                  spacing: item.nailingSchedule.spacing || "",
+                  pattern: item.nailingSchedule.pattern || "",
+                  quantity: item.nailingSchedule.quantity ? Number(item.nailingSchedule.quantity) : undefined,
+                  galvanized: Boolean(item.nailingSchedule.galvanized),
+                  sheetRef: item.nailingSchedule.sheetRef,
+                } : undefined,
+              };
+            } catch (error) {
+              console.warn('Error parsing line item:', error, item);
+              return null;
+            }
+          }).filter(Boolean) as TakeoffLineItem[]
         : [];
 
       const flags: TakeoffFlag[] = Array.isArray(parsed.flags)
-        ? parsed.flags.map((flag: any) => ({
-            type: (flag.type as FlagType) || "MISSING_INFO",
-            message: flag.message || "No message",
-            severity: (flag.severity as FlagSeverity) || "low",
-            sheets: Array.isArray(flag.sheets) ? flag.sheets : [],
-            resolved: Boolean(flag.resolved),
-          }))
+        ? parsed.flags.map((flag: any) => {
+            try {
+              return {
+                type: (flag.type as FlagType) || "MISSING_INFO",
+                message: flag.message || "No message",
+                severity: (flag.severity as FlagSeverity) || "low",
+                sheets: Array.isArray(flag.sheets) ? flag.sheets : [],
+                resolved: Boolean(flag.resolved),
+              };
+            } catch (error) {
+              console.warn('Error parsing flag:', error, flag);
+              return null;
+            }
+          }).filter(Boolean) as TakeoffFlag[]
         : [];
 
       // Parse enhanced schedules and systems
       const connectorSchedules: ConnectorSchedule[] = Array.isArray(parsed.connectorSchedules)
-        ? parsed.connectorSchedules.map((schedule: any) => ({
-            mark: schedule.mark || "",
-            type: schedule.type || "",
-            description: schedule.description || "",
-            size: schedule.size,
-            material: schedule.material,
-            quantity: schedule.quantity,
-            location: schedule.location,
-            sheetRef: schedule.sheetRef,
-          }))
+        ? parsed.connectorSchedules.map((schedule: any) => {
+            try {
+              return {
+                mark: schedule.mark || `CONN_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+                type: schedule.type || "",
+                description: schedule.description || "",
+                size: schedule.size,
+                material: schedule.material,
+                quantity: schedule.quantity ? Number(schedule.quantity) : undefined,
+                location: schedule.location,
+                sheetRef: schedule.sheetRef,
+              };
+            } catch (error) {
+              console.warn('Error parsing connector schedule:', error, schedule);
+              return null;
+            }
+          }).filter(Boolean) as ConnectorSchedule[]
         : [];
 
       const fastenerSchedules: FastenerSchedule[] = Array.isArray(parsed.fastenerSchedules)
-        ? parsed.fastenerSchedules.map((schedule: any) => ({
-            type: schedule.type || "",
-            size: schedule.size || "",
-            spacing: schedule.spacing || "",
-            pattern: schedule.pattern || "",
-            quantity: schedule.quantity,
-            galvanized: Boolean(schedule.galvanized),
-            sheetRef: schedule.sheetRef,
-          }))
+        ? parsed.fastenerSchedules.map((schedule: any) => {
+            try {
+              return {
+                type: schedule.type || "",
+                size: schedule.size || "",
+                spacing: schedule.spacing || "",
+                pattern: schedule.pattern || "",
+                quantity: schedule.quantity ? Number(schedule.quantity) : undefined,
+                galvanized: Boolean(schedule.galvanized),
+                sheetRef: schedule.sheetRef,
+              };
+            } catch (error) {
+              console.warn('Error parsing fastener schedule:', error, schedule);
+              return null;
+            }
+          }).filter(Boolean) as FastenerSchedule[]
         : [];
 
       // NEW: Parse joist systems, roof framing, and sheathing systems
       const joistSystems: JoistSystem[] = Array.isArray(parsed.joistSystems)
-        ? parsed.joistSystems.map((system: any) => ({
-            id: system.id || "",
-            type: system.type || "floor",
-            joistSize: system.joistSize || "",
-            joistSpacing: Number(system.joistSpacing) || 16,
-            joistLength: Number(system.joistLength) || 0,
-            species: system.species || "",
-            grade: system.grade || "",
-            treatment: system.treatment,
-            blockingSpacing: system.blockingSpacing ? Number(system.blockingSpacing) : undefined,
-            blockingSize: system.blockingSize,
-            fireRating: system.fireRating,
-            soundRating: system.soundRating,
-            description: system.description || "",
-            joistDepth: Number(system.joistDepth) || 0,
-            joistWidth: Number(system.joistWidth) || 0,
-            engineeredLumber: Boolean(system.engineeredLumber),
-            engineeredType: system.engineeredType,
-            bearingLength: Number(system.bearingLength) || 0,
-            hangerType: system.hangerType,
-            hangerSize: system.hangerSize,
-            bridgingType: system.bridgingType,
-            bridgingSpacing: system.bridgingSpacing ? Number(system.bridgingSpacing) : undefined,
-          }))
+        ? parsed.joistSystems.map((system: any) => {
+            try {
+              return {
+                id: system.id || `JOIST_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+                type: system.type && ['floor', 'ceiling', 'roof'].includes(system.type) ? system.type : "floor",
+                joistSize: system.joistSize || "",
+                joistSpacing: Number(system.joistSpacing) || 16,
+                joistLength: Number(system.joistLength) || 0,
+                species: system.species || "",
+                grade: system.grade || "",
+                treatment: system.treatment,
+                blockingSpacing: system.blockingSpacing ? Number(system.blockingSpacing) : undefined,
+                blockingSize: system.blockingSize,
+                fireRating: system.fireRating,
+                soundRating: system.soundRating,
+                description: system.description || "",
+                joistDepth: Number(system.joistDepth) || 0,
+                joistWidth: Number(system.joistWidth) || 0,
+                engineeredLumber: Boolean(system.engineeredLumber),
+                engineeredType: system.engineeredType,
+                bearingLength: Number(system.bearingLength) || 0,
+                hangerType: system.hangerType,
+                hangerSize: system.hangerSize,
+                bridgingType: system.bridgingType,
+                bridgingSpacing: system.bridgingSpacing ? Number(system.bridgingSpacing) : undefined,
+              };
+            } catch (error) {
+              console.warn('Error parsing joist system:', error, system);
+              return null;
+            }
+          }).filter(Boolean) as JoistSystem[]
         : [];
 
       const roofFraming: RoofFraming[] = Array.isArray(parsed.roofFraming)
-        ? parsed.roofFraming.map((roof: any) => ({
-            id: roof.id || "",
-            rafterSize: roof.rafterSize || "",
-            rafterSpacing: Number(roof.rafterSpacing) || 16,
-            rafterLength: Number(roof.rafterLength) || 0,
-            species: roof.species || "",
-            grade: roof.grade || "",
-            treatment: roof.treatment,
-            pitch: Number(roof.pitch) || 0,
-            overhang: Number(roof.overhang) || 0,
-            ridgeBoard: roof.ridgeBoard || "",
-            collarTies: roof.collarTies,
-            rafterTies: roof.rafterTies,
-            description: roof.description || "",
-            rafterDepth: Number(roof.rafterDepth) || 0,
-            rafterWidth: Number(roof.rafterWidth) || 0,
-            engineeredLumber: Boolean(roof.engineeredLumber),
-            engineeredType: roof.engineeredType,
-            bearingLength: Number(roof.bearingLength) || 0,
-            hangerType: roof.hangerType,
-            hangerSize: roof.hangerSize,
-            blockingSpacing: roof.blockingSpacing ? Number(roof.blockingSpacing) : undefined,
-            blockingSize: roof.blockingSize,
-          }))
+        ? parsed.roofFraming.map((roof: any) => {
+            try {
+              return {
+                id: roof.id || `ROOF_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+                rafterSize: roof.rafterSize || "",
+                rafterSpacing: Number(roof.rafterSpacing) || 16,
+                rafterLength: Number(roof.rafterLength) || 0,
+                species: roof.species || "",
+                grade: roof.grade || "",
+                treatment: roof.treatment,
+                pitch: Number(roof.pitch) || 0,
+                overhang: Number(roof.overhang) || 0,
+                ridgeBoard: roof.ridgeBoard || "",
+                collarTies: roof.collarTies,
+                rafterTies: roof.rafterTies,
+                description: roof.description || "",
+                rafterDepth: Number(roof.rafterDepth) || 0,
+                rafterWidth: Number(roof.rafterWidth) || 0,
+                engineeredLumber: Boolean(roof.engineeredLumber),
+                engineeredType: roof.engineeredType,
+                bearingLength: Number(roof.bearingLength) || 0,
+                hangerType: roof.hangerType,
+                hangerSize: roof.hangerSize,
+                blockingSpacing: roof.blockingSpacing ? Number(roof.blockingSpacing) : undefined,
+                blockingSize: roof.blockingSize,
+              };
+            } catch (error) {
+              console.warn('Error parsing roof framing:', error, roof);
+              return null;
+            }
+          }).filter(Boolean) as RoofFraming[]
         : [];
 
       const sheathingSystems: SheathingSystem[] = Array.isArray(parsed.sheathingSystems)
-        ? parsed.sheathingSystems.map((sheathing: any) => ({
-            id: sheathing.id || "",
-            type: sheathing.type || "floor",
-            material: sheathing.material || "",
-            thickness: Number(sheathing.thickness) || 0,
-            grade: sheathing.grade || "",
-            size: sheathing.size || "",
-            nailingPattern: sheathing.nailingPattern || "",
-            edgeSpacing: sheathing.edgeSpacing || "",
-            fieldSpacing: sheathing.fieldSpacing || "",
-            fastenerType: sheathing.fastenerType || "",
-            fastenerSize: sheathing.fastenerSize || "",
-            description: sheathing.description || "",
-            width: Number(sheathing.width) || 0,
-            length: Number(sheathing.length) || 0,
-            plyCount: sheathing.plyCount ? Number(sheathing.plyCount) : undefined,
-            treatment: sheathing.treatment,
-            fireRating: sheathing.fireRating,
-            moistureResistant: Boolean(sheathing.moistureResistant),
-            tongueAndGroove: Boolean(sheathing.tongueAndGroove),
-          }))
+        ? parsed.sheathingSystems.map((sheathing: any) => {
+            try {
+              return {
+                id: sheathing.id || `SHEATHING_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+                type: sheathing.type && ['floor', 'roof', 'wall'].includes(sheathing.type) ? sheathing.type : "floor",
+                material: sheathing.material || "",
+                thickness: Number(sheathing.thickness) || 0,
+                grade: sheathing.grade || "",
+                size: sheathing.size || "",
+                nailingPattern: sheathing.nailingPattern || "",
+                edgeSpacing: sheathing.edgeSpacing || "",
+                fieldSpacing: sheathing.fieldSpacing || "",
+                fastenerType: sheathing.fastenerType || "",
+                fastenerSize: sheathing.fastenerSize || "",
+                description: sheathing.description || "",
+                width: Number(sheathing.width) || 0,
+                length: Number(sheathing.length) || 0,
+                plyCount: sheathing.plyCount ? Number(sheathing.plyCount) : undefined,
+                treatment: sheathing.treatment,
+                fireRating: sheathing.fireRating,
+                moistureResistant: Boolean(sheathing.moistureResistant),
+                tongueAndGroove: Boolean(sheathing.tongueAndGroove),
+              };
+            } catch (error) {
+              console.warn('Error parsing sheathing system:', error, sheathing);
+              return null;
+            }
+          }).filter(Boolean) as SheathingSystem[]
         : [];
 
       const wallTypes: WallType[] = Array.isArray(parsed.wallTypes)
-        ? parsed.wallTypes.map((wallType: any) => ({
-            id: wallType.id || "",
-            studSize: wallType.studSize || "",
-            studSpacing: Number(wallType.studSpacing) || 16,
-            plateCount: Number(wallType.plateCount) || 3,
-            sheathing: wallType.sheathing || "",
-            fireRating: wallType.fireRating,
-            description: wallType.description || "",
-            // Enhanced wall type fields
-            sheathingThickness: wallType.sheathingThickness ? Number(wallType.sheathingThickness) : undefined,
-            sheathingGrade: wallType.sheathingGrade,
-            sheathingNailing: wallType.sheathingNailing,
-            gypLayers: wallType.gypLayers ? Number(wallType.gypLayers) : undefined,
-            soundRating: wallType.soundRating,
-            typicalPlateHeight: wallType.typicalPlateHeight ? Number(wallType.typicalPlateHeight) : undefined,
-            cornerStudCount: wallType.cornerStudCount ? Number(wallType.cornerStudCount) : 3,
-            tIntersectionStudCount: wallType.tIntersectionStudCount ? Number(wallType.tIntersectionStudCount) : 2,
-            openingThreshold: wallType.openingThreshold ? Number(wallType.openingThreshold) : 4,
-          }))
+        ? parsed.wallTypes.map((wallType: any) => {
+            try {
+              return {
+                id: wallType.id || `WALL_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+                studSize: wallType.studSize || "",
+                studSpacing: Number(wallType.studSpacing) || 16,
+                plateCount: Number(wallType.plateCount) || 3,
+                sheathing: wallType.sheathing || "",
+                fireRating: wallType.fireRating,
+                description: wallType.description || "",
+                // Enhanced wall type fields
+                sheathingThickness: wallType.sheathingThickness ? Number(wallType.sheathingThickness) : undefined,
+                sheathingGrade: wallType.sheathingGrade,
+                sheathingNailing: wallType.sheathingNailing,
+                gypLayers: wallType.gypLayers ? Number(wallType.gypLayers) : undefined,
+                soundRating: wallType.soundRating,
+                typicalPlateHeight: wallType.typicalPlateHeight ? Number(wallType.typicalPlateHeight) : undefined,
+                cornerStudCount: wallType.cornerStudCount ? Number(wallType.cornerStudCount) : 3,
+                tIntersectionStudCount: wallType.tIntersectionStudCount ? Number(wallType.tIntersectionStudCount) : 2,
+                openingThreshold: wallType.openingThreshold ? Number(wallType.openingThreshold) : 4,
+              };
+            } catch (error) {
+              console.warn('Error parsing wall type:', error, wallType);
+              return null;
+            }
+          }).filter(Boolean) as WallType[]
         : [];
 
-      const projectInfo: ProjectInfo = parsed.project ? {
-        name: parsed.project.name || "",
-        address: parsed.project.address || "",
-        levels: Array.isArray(parsed.project.levels) ? parsed.project.levels : [],
-        buildingCode: parsed.project.buildingCode,
-        seismicCategory: parsed.project.seismicCategory,
-        windCategory: parsed.project.windCategory,
-      } : {
-        name: "",
+      const projectInfo: ProjectInfo = parsed.project ? (() => {
+        try {
+          return {
+            name: parsed.project.name || "Unknown Project",
+            address: parsed.project.address || "",
+            levels: Array.isArray(parsed.project.levels) ? parsed.project.levels : ["L1"],
+            buildingCode: parsed.project.buildingCode,
+            seismicCategory: parsed.project.seismicCategory,
+            windCategory: parsed.project.windCategory,
+          };
+        } catch (error) {
+          console.warn('Error parsing project info:', error, parsed.project);
+          return {
+            name: "Unknown Project",
+            address: "",
+            levels: ["L1"],
+          };
+        }
+      })() : {
+        name: "Unknown Project",
         address: "",
-        levels: [],
+        levels: ["L1"],
       };
 
       return {
@@ -863,25 +939,45 @@ export class PDFAnalysisService {
     wasteRules: WasteRules,
     onProgress?: (documentIndex: number, progress: number) => void,
   ): Promise<PDFAnalysisResult[]> {
+    if (!Array.isArray(documents) || documents.length === 0) {
+      console.warn('batchAnalyzeDocuments: No documents provided');
+      return [];
+    }
+
     const results: PDFAnalysisResult[] = [];
 
     for (let i = 0; i < documents.length; i++) {
       const document = documents[i];
+      
+      if (!document || !document.uri) {
+        console.warn(`batchAnalyzeDocuments: Invalid document at index ${i}`);
+        results.push(
+          this.safeResultWithFlags(
+            `Invalid document at index ${i}`,
+            [`Document_${i}`],
+          ),
+        );
+        continue;
+      }
 
       try {
+        onProgress?.(i, 0);
         const result = await this.analyzePDF(
           document,
           wasteRules,
           (progress) => onProgress?.(i, progress),
         );
         results.push(result);
+        onProgress?.(i, 100);
       } catch (error) {
+        console.error(`Error analyzing document ${document.name}:`, error);
         results.push(
           this.safeResultWithFlags(
             `Failed to analyze document: ${error instanceof Error ? error.message : "Unknown error"}`,
             [document.name],
           ),
         );
+        onProgress?.(i, 100);
       }
     }
 
@@ -908,72 +1004,138 @@ export class PDFAnalysisService {
       };
     }
 
-    const allLineItems = results.flatMap((r) => r.lineItems);
-    const allFlags = results.flatMap((r) => r.flags);
-    const projectInfo = results.find((r) => r.projectInfo.name !== "Unknown Project")?.projectInfo || results[0].projectInfo;
+    try {
+      const allLineItems = results.flatMap((r) => r.lineItems || []);
+      const allFlags = results.flatMap((r) => r.flags || []);
+      const projectInfo = results.find((r) => r.projectInfo?.name !== "Unknown Project")?.projectInfo || results[0]?.projectInfo || {
+        name: "Unknown Project",
+        address: "",
+        levels: ["L1"],
+      };
 
-    const wallTypesMap = new Map<string, any>();
-    results.forEach((r) => {
-      r.wallTypes.forEach((wt) => {
-        wallTypesMap.set(wt.id, wt);
+      // Safely merge wall types with error handling
+      const wallTypesMap = new Map<string, any>();
+      results.forEach((r) => {
+        try {
+          if (Array.isArray(r.wallTypes)) {
+            r.wallTypes.forEach((wt) => {
+              if (wt && wt.id) {
+                wallTypesMap.set(wt.id, wt);
+              }
+            });
+          }
+        } catch (error) {
+          console.warn('Error processing wall types from result:', error);
+        }
       });
-    });
-    const wallTypes = Array.from(wallTypesMap.values());
+      const wallTypes = Array.from(wallTypesMap.values());
 
-    const connectorSchedulesMap = new Map<string, any>();
-    results.forEach((r) => {
-      r.connectorSchedules.forEach((cs) => {
-        connectorSchedulesMap.set(cs.mark, cs);
+      // Safely merge connector schedules with error handling
+      const connectorSchedulesMap = new Map<string, any>();
+      results.forEach((r) => {
+        try {
+          if (Array.isArray(r.connectorSchedules)) {
+            r.connectorSchedules.forEach((cs) => {
+              if (cs && cs.mark) {
+                connectorSchedulesMap.set(cs.mark, cs);
+              }
+            });
+          }
+        } catch (error) {
+          console.warn('Error processing connector schedules from result:', error);
+        }
       });
-    });
-    const connectorSchedules = Array.from(connectorSchedulesMap.values());
+      const connectorSchedules = Array.from(connectorSchedulesMap.values());
 
-    const fastenerSchedulesMap = new Map<string, any>();
-    results.forEach((r) => {
-      r.fastenerSchedules.forEach((fs) => {
-        fastenerSchedulesMap.set(fs.type, fs);
+      // Safely merge fastener schedules with error handling
+      const fastenerSchedulesMap = new Map<string, any>();
+      results.forEach((r) => {
+        try {
+          if (Array.isArray(r.fastenerSchedules)) {
+            r.fastenerSchedules.forEach((fs) => {
+              if (fs && fs.type) {
+                fastenerSchedulesMap.set(fs.type, fs);
+              }
+            });
+          }
+        } catch (error) {
+          console.warn('Error processing fastener schedules from result:', error);
+        }
       });
-    });
-    const fastenerSchedules = Array.from(fastenerSchedulesMap.values());
+      const fastenerSchedules = Array.from(fastenerSchedulesMap.values());
 
-    const joistSystemsMap = new Map<string, any>();
-    results.forEach((r) => {
-      r.joistSystems.forEach((js) => {
-        joistSystemsMap.set(js.id, js);
+      // Safely merge joist systems with error handling
+      const joistSystemsMap = new Map<string, any>();
+      results.forEach((r) => {
+        try {
+          if (Array.isArray(r.joistSystems)) {
+            r.joistSystems.forEach((js) => {
+              if (js && js.id) {
+                joistSystemsMap.set(js.id, js);
+              }
+            });
+          }
+        } catch (error) {
+          console.warn('Error processing joist systems from result:', error);
+        }
       });
-    });
-    const joistSystems = Array.from(joistSystemsMap.values());
+      const joistSystems = Array.from(joistSystemsMap.values());
 
-    const roofFramingMap = new Map<string, any>();
-    results.forEach((r) => {
-      r.roofFraming.forEach((rf) => {
-        roofFramingMap.set(rf.id, rf);
+      // Safely merge roof framing with error handling
+      const roofFramingMap = new Map<string, any>();
+      results.forEach((r) => {
+        try {
+          if (Array.isArray(r.roofFraming)) {
+            r.roofFraming.forEach((rf) => {
+              if (rf && rf.id) {
+                roofFramingMap.set(rf.id, rf);
+              }
+            });
+          }
+        } catch (error) {
+          console.warn('Error processing roof framing from result:', error);
+        }
       });
-    });
-    const roofFraming = Array.from(roofFramingMap.values());
+      const roofFraming = Array.from(roofFramingMap.values());
 
-    const sheathingSystemsMap = new Map<string, any>();
-    results.forEach((r) => {
-      r.sheathingSystems.forEach((ss) => {
-        sheathingSystemsMap.set(ss.id, ss);
+      // Safely merge sheathing systems with error handling
+      const sheathingSystemsMap = new Map<string, any>();
+      results.forEach((r) => {
+        try {
+          if (Array.isArray(r.sheathingSystems)) {
+            r.sheathingSystems.forEach((ss) => {
+              if (ss && ss.id) {
+                sheathingSystemsMap.set(ss.id, ss);
+              }
+            });
+          }
+        } catch (error) {
+          console.warn('Error processing sheathing systems from result:', error);
+        }
       });
-    });
-    const sheathingSystems = Array.from(sheathingSystemsMap.values());
+      const sheathingSystems = Array.from(sheathingSystemsMap.values());
 
-    const totalItems = allLineItems.length;
-    const overallConfidence = totalItems > 0 ? allLineItems.reduce((sum, item) => sum + item.confidence, 0) / totalItems : 0;
+      const totalItems = allLineItems.length;
+      const overallConfidence = totalItems > 0 ? allLineItems.reduce((sum, item) => sum + (item.confidence || 0), 0) / totalItems : 0;
 
-    return {
-      lineItems: allLineItems,
-      flags: allFlags,
-      confidence: overallConfidence,
-      projectInfo,
-      wallTypes,
-      connectorSchedules,
-      fastenerSchedules,
-      joistSystems,
-      roofFraming,
-      sheathingSystems,
-    };
+      return {
+        lineItems: allLineItems,
+        flags: allFlags,
+        confidence: overallConfidence,
+        projectInfo,
+        wallTypes,
+        connectorSchedules,
+        fastenerSchedules,
+        joistSystems,
+        roofFraming,
+        sheathingSystems,
+      };
+    } catch (error) {
+      console.error('Error combining analysis results:', error);
+      return this.safeResultWithFlags(
+        `Failed to combine analysis results: ${error instanceof Error ? error.message : "Unknown error"}`,
+        ["All"],
+      );
+    }
   }
 }

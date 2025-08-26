@@ -124,6 +124,11 @@ export interface WasteRules {
   sheathingPct: number;
   blockingPct: number;
   fastenersPct: number;
+  // Enhanced waste rules for new systems
+  joistsPct?: number;
+  roofFramingPct?: number;
+  floorSheathingPct?: number;
+  roofSheathingPct?: number;
 }
 
 export interface TakeoffFlag {
