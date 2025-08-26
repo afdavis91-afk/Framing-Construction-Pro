@@ -25,7 +25,7 @@ interface ConstructionState {
   updateDocument: (documentId: string, updates: Partial<ProjectDocument>) => void;
   removeDocument: (documentId: string) => void;
   
-  addTakeoff: (projectId: string, takeoff: Omit<Takeoff, 'id'>) => string;
+  addTakeoff: (projectId: string, takeoff: Omit<Takeoff, 'id' | 'createdAt' | 'updatedAt'>) => string;
   updateTakeoff: (takeoffId: string, updates: Partial<Takeoff>) => void;
   deleteTakeoff: (takeoffId: string) => void;
   
@@ -177,11 +177,14 @@ export const useConstructionStore = create<ConstructionState>()(
         }));
       },
 
-      addTakeoff: (projectId: string, takeoff: Omit<Takeoff, 'id'>) => {
+      addTakeoff: (projectId: string, takeoff: Omit<Takeoff, 'id' | 'createdAt' | 'updatedAt'>) => {
         const id = `takeoff_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
+        const now = new Date();
         const newTakeoff: Takeoff = {
           ...takeoff,
           id,
+          createdAt: now,
+          updatedAt: now,
         };
 
         set((state) => ({

@@ -34,9 +34,12 @@ export interface ProjectInfo {
 }
 
 export interface Takeoff {
+  id: string;
+  createdAt: Date;
+  updatedAt: Date;
   project: ProjectInfo;
   wallTypes: WallType[];
-  takeoff: TakeoffLineItem[];
+  lineItems: TakeoffLineItem[];
   // Enhanced schedules for comprehensive material tracking
   connectorSchedules: ConnectorSchedule[];
   fastenerSchedules: FastenerSchedule[];

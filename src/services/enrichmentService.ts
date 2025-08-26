@@ -11,6 +11,7 @@ import {
   WallPolyline,
   Opening,
   FramingMember,
+  EvidenceReference,
 } from "../types/construction";
 import { drawingUnderstandingService } from "./drawingUnderstandingService";
 import { VisionEnrichmentModule } from "./enrichmentService/vision";

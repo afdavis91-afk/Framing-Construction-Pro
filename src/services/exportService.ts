@@ -2,6 +2,7 @@ import * as FileSystem from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import { Takeoff, Project, TakeoffLineItem } from "../types/construction";
 import { PricingComparison } from "../pricing/types";
+import { useConstructionStore } from "../state/constructionStore";
 
 export interface ExportOptions {
   format: "json" | "csv" | "summary" | "pricing_comparison";
@@ -97,7 +98,7 @@ export class ExportService {
         createdAt: takeoff.createdAt,
         updatedAt: takeoff.updatedAt,
         confidence: takeoff.confidence,
-        wasteRules: takeoff.wasteRules,
+        // wasteRules are stored in construction standards, not in takeoff
         lineItems: takeoff.lineItems.map(item => ({
           ...item,
           evidenceRefs: options.includeEvidence ? item.evidenceRefs : undefined,
@@ -248,14 +249,15 @@ export class ExportService {
       });
     }
 
-    // Add waste factors
+    // Add waste factors from construction standards
+    const constructionStandards = useConstructionStore.getState().constructionStandards;
     lines.push("\n\nWASTE FACTORS APPLIED");
     lines.push("-" .repeat(30));
-    lines.push(`Studs: ${takeoff.wasteRules.studsPct}%`);
-    lines.push(`Plates: ${takeoff.wasteRules.platesPct}%`);
-    lines.push(`Sheathing: ${takeoff.wasteRules.sheathingPct}%`);
-    lines.push(`Blocking: ${takeoff.wasteRules.blockingPct}%`);
-    lines.push(`Fasteners: ${takeoff.wasteRules.fastenersPct}%`);
+    lines.push(`Studs: ${constructionStandards.wasteFactors.studsPct}%`);
+    lines.push(`Plates: ${constructionStandards.wasteFactors.platesPct}%`);
+    lines.push(`Sheathing: ${constructionStandards.wasteFactors.sheathingPct}%`);
+    lines.push(`Blocking: ${constructionStandards.wasteFactors.blockingPct}%`);
+    lines.push(`Fasteners: ${constructionStandards.wasteFactors.fastenersPct}%`);
 
     return lines.join("\n");
   }

@@ -105,10 +105,10 @@ export class DocumentProcessingService {
 
       onProgress?.(90);
 
-      const takeoff: Omit<Takeoff, "id"> = {
+      const takeoff: Omit<Takeoff, "id" | "createdAt" | "updatedAt"> = {
         project: analysisResult.projectInfo,
         wallTypes: [],
-        takeoff: enrichedLineItems,
+        lineItems: enrichedLineItems,
         connectorSchedules: [],
         fastenerSchedules: [],
         joistSystems: [],
@@ -790,10 +790,10 @@ export class DocumentProcessingService {
 
       const combinedResult = this.analysisService.combineAnalysisResults(analysisResults);
 
-      const takeoff: Omit<Takeoff, "id"> = {
+      const takeoff: Omit<Takeoff, "id" | "createdAt" | "updatedAt"> = {
         project: combinedResult.projectInfo,
         wallTypes: [],
-        takeoff: combinedResult.lineItems,
+        lineItems: combinedResult.lineItems,
         connectorSchedules: [],
         fastenerSchedules: [],
         joistSystems: [],
