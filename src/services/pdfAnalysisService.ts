@@ -28,6 +28,10 @@ export interface PDFAnalysisResult {
   // Enhanced schedules for comprehensive material tracking
   connectorSchedules: ConnectorSchedule[];
   fastenerSchedules: FastenerSchedule[];
+  // New systems for comprehensive framing analysis
+  joistSystems: JoistSystem[];
+  roofFraming: RoofFraming[];
+  sheathingSystems: SheathingSystem[];
 }
 
 export class PDFAnalysisService {
@@ -169,6 +173,12 @@ export class PDFAnalysisService {
       "- Connectors: hold-downs, straps, clips, hurricane ties, post anchors by mark",
       "- Fasteners: nail/screw types, sizes, spacing patterns, galvanization, quantities",
       "- Anchors: bolt sizes, spacing rules, corner/additional requirements",
+      // NEW: Joist and roof framing analysis
+      "- Floor Joists: size, spacing, length, species, grade, blocking, hangers, bridging",
+      "- Ceiling Joists: size, spacing, length, species, grade, blocking, hangers",
+      "- Roof Rafters: size, spacing, length, species, grade, pitch, overhang, ridge board",
+      "- Floor/Deck Sheathing: thickness, grade, nailing patterns, tongue & groove",
+      "- Roof Sheathing: thickness, grade, nailing patterns, moisture resistance",
       "Record every material specification found in drawings, schedules, and specifications.",
       "- Units & numbers: compute in imperial dimensions when drawings/specs are imperial; keep all numbers as pure JSON numbers (no units embedded). Track UOM separately per the schema.",
       "- Waste & optimization: apply the provided wasteRules exactly as given; do not assume additional waste unless a source explicitly requires it. If stock-length optimization is required by the schema, record assumptions used.",
@@ -189,6 +199,11 @@ export class PDFAnalysisService {
       "10) Fastener schedules → Record nailing patterns, spacing, fastener types, galvanization requirements.",
       "11) Material specifications → Extract species, grades, treatments, thicknesses from all sources.",
       "12) Code requirements → Note seismic, wind, fire, and sound rating requirements affecting materials.",
+      // NEW: Joist and roof framing analysis
+      "13) Floor framing plans → Extract joist sizes, spacing, lengths, species, grade, blocking requirements",
+      "14) Roof framing plans → Extract rafter sizes, spacing, lengths, pitch, overhang, ridge board",
+      "15) Sheathing schedules → Extract floor, roof, and wall sheathing specifications and nailing patterns",
+      "16) Truss details → Extract truss types, spacing, connections, and any engineered specifications",
       "",
       "Extraction & reconciliation rules:",
       "- Wall runs: keep by level; store clear length, wall type tag, plate height, interior/exterior designation, and bounding boxes/coordinates on the sheet for evidence previews.",
@@ -203,6 +218,12 @@ export class PDFAnalysisService {
       "- Sheathing: record thickness, grade, edge/field nailing spacing, and subtract openings above threshold; calculate sheet counts using actual dimensions.",
       "- Blocking: quantify per shear wall nailing schedules, firestopping requirements, and typical details; record purpose and fire/sound ratings.",
       "- Anchors: compute bolt counts from spacing rules, include corner/additional bolts per notes, cite governing specifications.",
+      // NEW: Joist and roof framing extraction rules
+      "- Floor Joists: extract size, spacing, length from floor plans; record species, grade, blocking spacing, hanger types, bridging requirements",
+      "- Ceiling Joists: extract size, spacing, length from ceiling plans; record species, grade, blocking, hanger types",
+      "- Roof Rafters: extract size, spacing, length, pitch from roof plans; record species, grade, overhang, ridge board, collar ties",
+      "- Floor/Deck Sheathing: extract thickness, grade, size from schedules; record nailing patterns, tongue & groove, moisture resistance",
+      "- Roof Sheathing: extract thickness, grade, size from schedules; record nailing patterns, moisture resistance, fire rating",
       "",
       "Quantification rules (record the rule used alongside each quantity):",
       "- Stud walls:",
@@ -231,6 +252,23 @@ export class PDFAnalysisService {
       "  • Record all available details: thickness, width, height, length, ply count, grade, treatment.",
       "  • Nailing patterns: edge spacing, field spacing, fastener type, size, galvanization.",
       "  • Connector details: type, size, material, location, quantity requirements.",
+      // NEW: Joist and roof framing quantification rules
+      "- Floor Joists:",
+      "  • Count = floor area / (joist spacing × joist length) + waste factor; record blocking per typical details",
+      "  • Hangers: count per joist end; record type, size, material from schedules",
+      "  • Bridging: count per joist spacing; record type, spacing, material from schedules",
+      "- Ceiling Joists:",
+      "  • Count = ceiling area / (joist spacing × joist length) + waste factor; record blocking per typical details",
+      "  • Hangers: count per joist end; record type, size, material from schedules",
+      "- Roof Rafters:",
+      "  • Count = roof area / (rafter spacing × rafter length) + waste factor; record ridge board, collar ties",
+      "  • Overhang: calculate overhang length and material; record fascia, soffit requirements",
+      "- Floor/Deck Sheathing:",
+      "  • Area = floor area + waste factor; sheet count = ceil(area / sheet area); record nailing patterns",
+      "  • Tongue & groove: record if specified; note edge nailing requirements",
+      "- Roof Sheathing:",
+      "  • Area = roof area + waste factor; sheet count = ceil(area / sheet area); record nailing patterns",
+      "  • Moisture resistance: record if specified; note underlayment requirements",
       "",
       "Evidence & auditability (for every derived item):",
       "- Store: sheet ID, view/callout/detail reference, schedule/legend/spec identifiers (e.g., \"A001 Wall Legend\", \"S4.1 Header Schedule H3\", \"06 10 00 §2.3.A\"), any extracted text used, and a bounding box on the page for previewing.",
@@ -298,6 +336,81 @@ export class PDFAnalysisService {
       "openingThreshold": 4
     }
   ],
+  "joistSystems": [
+    {
+      "id": "",
+      "type": "floor",
+      "joistSize": "",
+      "joistSpacing": 16,
+      "joistLength": 0,
+      "species": "",
+      "grade": "",
+      "treatment": "",
+      "blockingSpacing": 0,
+      "blockingSize": "",
+      "fireRating": "",
+      "soundRating": "",
+      "description": "",
+      "joistDepth": 0,
+      "joistWidth": 0,
+      "engineeredLumber": false,
+      "engineeredType": "",
+      "bearingLength": 0,
+      "hangerType": "",
+      "hangerSize": "",
+      "bridgingType": "",
+      "bridgingSpacing": 0
+    }
+  ],
+  "roofFraming": [
+    {
+      "id": "",
+      "rafterSize": "",
+      "rafterSpacing": 16,
+      "rafterLength": 0,
+      "species": "",
+      "grade": "",
+      "treatment": "",
+      "pitch": 0,
+      "overhang": 0,
+      "ridgeBoard": "",
+      "collarTies": "",
+      "rafterTies": "",
+      "description": "",
+      "rafterDepth": 0,
+      "rafterWidth": 0,
+      "engineeredLumber": false,
+      "engineeredType": "",
+      "bearingLength": 0,
+      "hangerType": "",
+      "hangerSize": "",
+      "blockingSpacing": 0,
+      "blockingSize": ""
+    }
+  ],
+  "sheathingSystems": [
+    {
+      "id": "",
+      "type": "floor",
+      "material": "",
+      "thickness": 0,
+      "grade": "",
+      "size": "",
+      "nailingPattern": "",
+      "edgeSpacing": "",
+      "fieldSpacing": "",
+      "fastenerType": "",
+      "fastenerSize": "",
+      "description": "",
+      "width": 0,
+      "length": 0,
+      "plyCount": 0,
+      "treatment": "",
+      "fireRating": "",
+      "moistureResistant": false,
+      "tongueAndGroove": false
+    }
+  ],
   "takeoff": [
     {
       "itemId": "",
@@ -334,16 +447,16 @@ export class PDFAnalysisService {
         "level": "",
         "sheetRef": "",
         "viewRef": "",
-        "bbox": [0,0,0,0],
+        "bbox": [0, 0, 0, 0],
         "sourceNotes": []
       },
       "assumptions": [],
-      "confidence": 0.0,
+      "confidence": 0.8,
       "evidenceRefs": [
         {
           "documentId": "",
-          "pageNumber": 1,
-          "coordinates": [0,0,0,0],
+          "pageNumber": 0,
+          "coordinates": [0, 0, 0, 0],
           "description": ""
         }
       ],
@@ -409,7 +522,7 @@ export class PDFAnalysisService {
       "resolved": false
     }
   ],
-  "confidence": 0.0
+  "confidence": 0.8
 }`;
 
     const quantRules = [
@@ -557,7 +670,7 @@ export class PDFAnalysisService {
           }))
         : [];
 
-      // Parse enhanced schedules and wall types
+      // Parse enhanced schedules and systems
       const connectorSchedules: ConnectorSchedule[] = Array.isArray(parsed.connectorSchedules)
         ? parsed.connectorSchedules.map((schedule: any) => ({
             mark: schedule.mark || "",
@@ -565,7 +678,7 @@ export class PDFAnalysisService {
             description: schedule.description || "",
             size: schedule.size,
             material: schedule.material,
-            quantity: schedule.quantity ? Number(schedule.quantity) : undefined,
+            quantity: schedule.quantity,
             location: schedule.location,
             sheetRef: schedule.sheetRef,
           }))
@@ -577,9 +690,88 @@ export class PDFAnalysisService {
             size: schedule.size || "",
             spacing: schedule.spacing || "",
             pattern: schedule.pattern || "",
-            quantity: schedule.quantity ? Number(schedule.quantity) : undefined,
+            quantity: schedule.quantity,
             galvanized: Boolean(schedule.galvanized),
             sheetRef: schedule.sheetRef,
+          }))
+        : [];
+
+      // NEW: Parse joist systems, roof framing, and sheathing systems
+      const joistSystems: JoistSystem[] = Array.isArray(parsed.joistSystems)
+        ? parsed.joistSystems.map((system: any) => ({
+            id: system.id || "",
+            type: system.type || "floor",
+            joistSize: system.joistSize || "",
+            joistSpacing: Number(system.joistSpacing) || 16,
+            joistLength: Number(system.joistLength) || 0,
+            species: system.species || "",
+            grade: system.grade || "",
+            treatment: system.treatment,
+            blockingSpacing: system.blockingSpacing ? Number(system.blockingSpacing) : undefined,
+            blockingSize: system.blockingSize,
+            fireRating: system.fireRating,
+            soundRating: system.soundRating,
+            description: system.description || "",
+            joistDepth: Number(system.joistDepth) || 0,
+            joistWidth: Number(system.joistWidth) || 0,
+            engineeredLumber: Boolean(system.engineeredLumber),
+            engineeredType: system.engineeredType,
+            bearingLength: Number(system.bearingLength) || 0,
+            hangerType: system.hangerType,
+            hangerSize: system.hangerSize,
+            bridgingType: system.bridgingType,
+            bridgingSpacing: system.bridgingSpacing ? Number(system.bridgingSpacing) : undefined,
+          }))
+        : [];
+
+      const roofFraming: RoofFraming[] = Array.isArray(parsed.roofFraming)
+        ? parsed.roofFraming.map((roof: any) => ({
+            id: roof.id || "",
+            rafterSize: roof.rafterSize || "",
+            rafterSpacing: Number(roof.rafterSpacing) || 16,
+            rafterLength: Number(roof.rafterLength) || 0,
+            species: roof.species || "",
+            grade: roof.grade || "",
+            treatment: roof.treatment,
+            pitch: Number(roof.pitch) || 0,
+            overhang: Number(roof.overhang) || 0,
+            ridgeBoard: roof.ridgeBoard || "",
+            collarTies: roof.collarTies,
+            rafterTies: roof.rafterTies,
+            description: roof.description || "",
+            rafterDepth: Number(roof.rafterDepth) || 0,
+            rafterWidth: Number(roof.rafterWidth) || 0,
+            engineeredLumber: Boolean(roof.engineeredLumber),
+            engineeredType: roof.engineeredType,
+            bearingLength: Number(roof.bearingLength) || 0,
+            hangerType: roof.hangerType,
+            hangerSize: roof.hangerSize,
+            blockingSpacing: roof.blockingSpacing ? Number(roof.blockingSpacing) : undefined,
+            blockingSize: roof.blockingSize,
+          }))
+        : [];
+
+      const sheathingSystems: SheathingSystem[] = Array.isArray(parsed.sheathingSystems)
+        ? parsed.sheathingSystems.map((sheathing: any) => ({
+            id: sheathing.id || "",
+            type: sheathing.type || "floor",
+            material: sheathing.material || "",
+            thickness: Number(sheathing.thickness) || 0,
+            grade: sheathing.grade || "",
+            size: sheathing.size || "",
+            nailingPattern: sheathing.nailingPattern || "",
+            edgeSpacing: sheathing.edgeSpacing || "",
+            fieldSpacing: sheathing.fieldSpacing || "",
+            fastenerType: sheathing.fastenerType || "",
+            fastenerSize: sheathing.fastenerSize || "",
+            description: sheathing.description || "",
+            width: Number(sheathing.width) || 0,
+            length: Number(sheathing.length) || 0,
+            plyCount: sheathing.plyCount ? Number(sheathing.plyCount) : undefined,
+            treatment: sheathing.treatment,
+            fireRating: sheathing.fireRating,
+            moistureResistant: Boolean(sheathing.moistureResistant),
+            tongueAndGroove: Boolean(sheathing.tongueAndGroove),
           }))
         : [];
 
@@ -624,9 +816,12 @@ export class PDFAnalysisService {
         confidence: Math.max(0, Math.min(1, Number(parsed.confidence) || 0.5)),
         projectInfo,
         wallTypes,
-        // Enhanced schedules for comprehensive material tracking
+        // Enhanced schedules and systems for comprehensive material tracking
         connectorSchedules,
         fastenerSchedules,
+        joistSystems,
+        roofFraming,
+        sheathingSystems,
       };
     } catch (e) {
       return this.safeResultWithFlags(
@@ -657,6 +852,9 @@ export class PDFAnalysisService {
       wallTypes: [],
       connectorSchedules: [],
       fastenerSchedules: [],
+      joistSystems: [],
+      roofFraming: [],
+      sheathingSystems: [],
     };
   }
 
@@ -704,6 +902,9 @@ export class PDFAnalysisService {
         wallTypes: [],
         connectorSchedules: [],
         fastenerSchedules: [],
+        joistSystems: [],
+        roofFraming: [],
+        sheathingSystems: [],
       };
     }
 
@@ -735,6 +936,30 @@ export class PDFAnalysisService {
     });
     const fastenerSchedules = Array.from(fastenerSchedulesMap.values());
 
+    const joistSystemsMap = new Map<string, any>();
+    results.forEach((r) => {
+      r.joistSystems.forEach((js) => {
+        joistSystemsMap.set(js.id, js);
+      });
+    });
+    const joistSystems = Array.from(joistSystemsMap.values());
+
+    const roofFramingMap = new Map<string, any>();
+    results.forEach((r) => {
+      r.roofFraming.forEach((rf) => {
+        roofFramingMap.set(rf.id, rf);
+      });
+    });
+    const roofFraming = Array.from(roofFramingMap.values());
+
+    const sheathingSystemsMap = new Map<string, any>();
+    results.forEach((r) => {
+      r.sheathingSystems.forEach((ss) => {
+        sheathingSystemsMap.set(ss.id, ss);
+      });
+    });
+    const sheathingSystems = Array.from(sheathingSystemsMap.values());
+
     const totalItems = allLineItems.length;
     const overallConfidence = totalItems > 0 ? allLineItems.reduce((sum, item) => sum + item.confidence, 0) / totalItems : 0;
 
@@ -746,6 +971,9 @@ export class PDFAnalysisService {
       wallTypes,
       connectorSchedules,
       fastenerSchedules,
+      joistSystems,
+      roofFraming,
+      sheathingSystems,
     };
   }
 }

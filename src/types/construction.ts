@@ -40,6 +40,10 @@ export interface Takeoff {
   // Enhanced schedules for comprehensive material tracking
   connectorSchedules: ConnectorSchedule[];
   fastenerSchedules: FastenerSchedule[];
+  // New systems for comprehensive framing analysis
+  joistSystems: JoistSystem[];
+  roofFraming: RoofFraming[];
+  sheathingSystems: SheathingSystem[];
   flags: TakeoffFlag[];
   confidence: number;
 }
@@ -258,4 +262,79 @@ export interface MaterialWaste {
   appliedQuantity: number;
   wasteQuantity: number;
   source: string;
+}
+
+export interface JoistSystem {
+  id: string;
+  type: 'floor' | 'ceiling' | 'roof';
+  joistSize: string;
+  joistSpacing: number;
+  joistLength: number;
+  species: string;
+  grade: string;
+  treatment?: string;
+  blockingSpacing?: number;
+  blockingSize?: string;
+  fireRating?: string;
+  soundRating?: string;
+  description: string;
+  // Enhanced fields for comprehensive joist specification
+  joistDepth: number;
+  joistWidth: number;
+  engineeredLumber?: boolean;
+  engineeredType?: string;
+  bearingLength: number;
+  hangerType?: string;
+  hangerSize?: string;
+  bridgingType?: string;
+  bridgingSpacing?: number;
+}
+
+export interface RoofFraming {
+  id: string;
+  rafterSize: string;
+  rafterSpacing: number;
+  rafterLength: number;
+  species: string;
+  grade: string;
+  treatment?: string;
+  pitch: number;
+  overhang: number;
+  ridgeBoard: string;
+  collarTies?: string;
+  rafterTies?: string;
+  description: string;
+  // Enhanced fields for comprehensive roof framing
+  rafterDepth: number;
+  rafterWidth: number;
+  engineeredLumber?: boolean;
+  engineeredType?: string;
+  bearingLength: number;
+  hangerType?: string;
+  hangerSize?: string;
+  blockingSpacing?: number;
+  blockingSize?: string;
+}
+
+export interface SheathingSystem {
+  id: string;
+  type: 'floor' | 'roof' | 'wall';
+  material: string;
+  thickness: number;
+  grade: string;
+  size: string;
+  nailingPattern: string;
+  edgeSpacing: string;
+  fieldSpacing: string;
+  fastenerType: string;
+  fastenerSize: string;
+  description: string;
+  // Enhanced fields for comprehensive sheathing
+  width: number;
+  length: number;
+  plyCount?: number;
+  treatment?: string;
+  fireRating?: string;
+  moistureResistant?: boolean;
+  tongueAndGroove?: boolean;
 }
