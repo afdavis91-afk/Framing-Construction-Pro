@@ -419,12 +419,26 @@ Look for:
       const openingEntities = await this.extractOpeningEntities(tiles, scale);
       const sheathingEntities = await this.extractSheathingEntities(tiles, scale);
       const connectorEntities = await this.extractConnectorEntities(tiles, scale);
+      const joistEntities = await this.extractJoistEntities(tiles, scale);
+      const rafterEntities = await this.extractRafterEntities(tiles, scale);
+      const beamEntities = await this.extractBeamEntities(tiles, scale);
+      const blockingEntities = await this.extractBlockingEntities(tiles, scale);
+      const hangerEntities = await this.extractHangerEntities(tiles, scale);
+      const plateEntities = await this.extractPlateEntities(tiles, scale);
+      const studEntities = await this.extractStudEntities(tiles, scale);
 
       // Combine all entities
       entities.push(...wallEntities);
       entities.push(...openingEntities);
       entities.push(...sheathingEntities);
       entities.push(...connectorEntities);
+      entities.push(...joistEntities);
+      entities.push(...rafterEntities);
+      entities.push(...beamEntities);
+      entities.push(...blockingEntities);
+      entities.push(...hangerEntities);
+      entities.push(...plateEntities);
+      entities.push(...studEntities);
 
       // Fallback to generic extraction if specialized methods don't return enough entities
       if (entities.length < 5) {
@@ -1063,6 +1077,686 @@ Focus on:
     }
 
     return connectorEntities;
+  }
+
+  /**
+   * Extract joist entities with enhanced properties
+   */
+  private async extractJoistEntities(tiles: PageTile[], scale?: DrawingScale): Promise<GeoEntity[]> {
+    const joistEntities: GeoEntity[] = [];
+
+    for (const tile of tiles) {
+      try {
+        const client = getOpenAIClient();
+        
+        const response = await client.chat.completions.create({
+          model: "gpt-4o",
+          max_tokens: 3000,
+          temperature: 0,
+          messages: [
+            {
+              role: "user",
+              content: [
+                {
+                  type: "image_url",
+                  image_url: {
+                    url: tile.imageData,
+                    detail: "high"
+                  }
+                },
+                {
+                  type: "text",
+                  text: `Extract ALL joist entities from this construction drawing. Return ONLY a JSON array:
+
+[
+  {
+    "id": "joist_id",
+    "type": "joist",
+    "confidence": 0.0-1.0,
+    "evidenceBox": {"x": 0.0-1.0, "y": 0.0-1.0, "width": 0.0-1.0, "height": 0.0-1.0},
+    "properties": {
+      "joistType": "floor|ceiling|roof",
+      "size": "2x8|2x10|2x12|I-joist|LVL",
+      "spacing": 12|16|19.2|24,
+      "span": 0,
+      "species": "SPF|DF-L|SYP|engineered",
+      "grade": "No.2|No.1|select|engineered",
+      "treatment": "none|pressure_treated|fire_retardant",
+      "engineeredType": "I-joist|LVL|LSL|PSL|solid_sawn",
+      "hangerType": "standard|heavy_duty|skewed",
+      "hangerSize": "2x8|2x10|2x12",
+      "blockingSpacing": 48|96,
+      "bridgingType": "solid|cross|metal",
+      "bridgingSpacing": 96|120,
+      "bearingLength": 1.5,
+      "cantilever": 0,
+      "liveLoad": 40|50|60,
+      "deadLoad": 10|15|20
+    },
+    "location": {
+      "level": "basement|first|second|roof",
+      "area": "north|south|east|west|center",
+      "coordinates": [0, 0],
+      "sheetRef": "",
+      "detailRef": ""
+    },
+    "assumptions": [],
+    "evidence": {
+      "source": "plan|section|detail|schedule",
+      "confidence": 0.0,
+      "notes": ""
+    }
+  }
+]
+
+Focus on:
+- Joist size and spacing from framing plans
+- Engineered lumber specifications
+- Hanger and connection details
+- Load requirements and spans
+- Blocking and bridging requirements`
+                }
+              ]
+            }
+          ]
+        });
+
+        const content = response.choices[0]?.message?.content;
+        if (content) {
+          try {
+            const entities = JSON.parse(content);
+            if (Array.isArray(entities)) {
+              joistEntities.push(...entities.filter(e => e.type === "joist"));
+            }
+          } catch (parseError) {
+            console.warn("[DrawingUnderstanding] Failed to parse joist entities:", parseError);
+          }
+        }
+      } catch (error) {
+        console.warn("[DrawingUnderstanding] Failed to extract joist entities from tile:", error);
+      }
+    }
+
+    return joistEntities;
+  }
+
+  /**
+   * Extract rafter entities with enhanced properties
+   */
+  private async extractRafterEntities(tiles: PageTile[], scale?: DrawingScale): Promise<GeoEntity[]> {
+    const rafterEntities: GeoEntity[] = [];
+
+    for (const tile of tiles) {
+      try {
+        const client = getOpenAIClient();
+        
+        const response = await client.chat.completions.create({
+          model: "gpt-4o",
+          max_tokens: 3000,
+          temperature: 0,
+          messages: [
+            {
+              role: "user",
+              content: [
+                {
+                  type: "image_url",
+                  image_url: {
+                    url: tile.imageData,
+                    detail: "high"
+                  }
+                },
+                {
+                  type: "text",
+                  text: `Extract ALL rafter entities from this construction drawing. Return ONLY a JSON array:
+
+[
+  {
+    "id": "rafter_id",
+    "type": "rafter",
+    "confidence": 0.0-1.0,
+    "evidenceBox": {"x": 0.0-1.0, "y": 0.0-1.0, "width": 0.0-1.0, "height": 0.0-1.0},
+    "properties": {
+      "rafterType": "common|hip|valley|jack|ridge",
+      "size": "2x6|2x8|2x10|2x12|I-joist|LVL",
+      "spacing": 12|16|19.2|24,
+      "span": 0,
+      "species": "SPF|DF-L|SYP|engineered",
+      "grade": "No.2|No.1|select|engineered",
+      "treatment": "none|pressure_treated|fire_retardant",
+      "engineeredType": "I-joist|LVL|LSL|PSL|solid_sawn",
+      "pitch": 4|6|8|10|12,
+      "overhang": 12|16|24,
+      "ridgeBoard": "2x8|2x10|2x12|LVL",
+      "collarTies": "2x6|2x8|none",
+      "rafterTies": "2x4|2x6|none",
+      "hangerType": "standard|heavy_duty|skewed",
+      "hangerSize": "2x6|2x8|2x10|2x12",
+      "bearingLength": 1.5,
+      "birdsCut": true|false,
+      "plumbCut": true|false,
+      "snowLoad": 20|30|40|50,
+      "windLoad": 15|20|25|30
+    },
+    "location": {
+      "level": "first|second|roof",
+      "area": "north|south|east|west",
+      "coordinates": [0, 0],
+      "sheetRef": "",
+      "detailRef": ""
+    },
+    "assumptions": [],
+    "evidence": {
+      "source": "plan|section|detail|schedule",
+      "confidence": 0.0,
+      "notes": ""
+    }
+  }
+]
+
+Focus on:
+- Rafter size, spacing, and pitch
+- Ridge board and tie specifications
+- Overhang and bearing details
+- Load requirements (snow, wind)
+- Connection and hanger details`
+                }
+              ]
+            }
+          ]
+        });
+
+        const content = response.choices[0]?.message?.content;
+        if (content) {
+          try {
+            const entities = JSON.parse(content);
+            if (Array.isArray(entities)) {
+              rafterEntities.push(...entities.filter(e => e.type === "rafter"));
+            }
+          } catch (parseError) {
+            console.warn("[DrawingUnderstanding] Failed to parse rafter entities:", parseError);
+          }
+        }
+      } catch (error) {
+        console.warn("[DrawingUnderstanding] Failed to extract rafter entities from tile:", error);
+      }
+    }
+
+    return rafterEntities;
+  }
+
+  /**
+   * Extract beam entities (headers, girders, etc.)
+   */
+  private async extractBeamEntities(tiles: PageTile[], scale?: DrawingScale): Promise<GeoEntity[]> {
+    const beamEntities: GeoEntity[] = [];
+
+    for (const tile of tiles) {
+      try {
+        const client = getOpenAIClient();
+        
+        const response = await client.chat.completions.create({
+          model: "gpt-4o",
+          max_tokens: 3000,
+          temperature: 0,
+          messages: [
+            {
+              role: "user",
+              content: [
+                {
+                  type: "image_url",
+                  image_url: {
+                    url: tile.imageData,
+                    detail: "high"
+                  }
+                },
+                {
+                  type: "text",
+                  text: `Extract ALL beam entities from this construction drawing. Return ONLY a JSON array:
+
+[
+  {
+    "id": "beam_id",
+    "type": "beam",
+    "confidence": 0.0-1.0,
+    "evidenceBox": {"x": 0.0-1.0, "y": 0.0-1.0, "width": 0.0-1.0, "height": 0.0-1.0},
+    "properties": {
+      "beamType": "header|girder|ridge|collar|tie",
+      "size": "2x8|2x10|2x12|3x12|glulam|LVL|steel",
+      "span": 0,
+      "species": "SPF|DF-L|SYP|glulam|steel",
+      "grade": "No.2|No.1|select|24F-V4|A36",
+      "treatment": "none|pressure_treated|fire_retardant",
+      "engineeredType": "glulam|LVL|LSL|PSL|solid_sawn|steel",
+      "plyCount": 1|2|3|4,
+      "bearingLength": 3|4.5|6,
+      "connectionType": "bearing|hanger|bolted|welded",
+      "hangerType": "standard|heavy_duty|custom",
+      "hangerSize": "2x8|2x10|2x12|custom",
+      "designLoad": 1000|2000|5000|10000,
+      "deflectionLimit": "L/240|L/360|L/480"
+    },
+    "location": {
+      "level": "basement|first|second|roof",
+      "area": "north|south|east|west|center",
+      "coordinates": [0, 0],
+      "sheetRef": "",
+      "detailRef": ""
+    },
+    "assumptions": [],
+    "evidence": {
+      "source": "plan|section|detail|schedule",
+      "confidence": 0.0,
+      "notes": ""
+    }
+  }
+]
+
+Focus on:
+- Beam type and structural purpose
+- Size and material specifications
+- Span and load requirements
+- Connection and bearing details
+- Engineered lumber specifications`
+                }
+              ]
+            }
+          ]
+        });
+
+        const content = response.choices[0]?.message?.content;
+        if (content) {
+          try {
+            const entities = JSON.parse(content);
+            if (Array.isArray(entities)) {
+              beamEntities.push(...entities.filter(e => e.type === "beam"));
+            }
+          } catch (parseError) {
+            console.warn("[DrawingUnderstanding] Failed to parse beam entities:", parseError);
+          }
+        }
+      } catch (error) {
+        console.warn("[DrawingUnderstanding] Failed to extract beam entities from tile:", error);
+      }
+    }
+
+    return beamEntities;
+  }
+
+  /**
+   * Extract blocking entities
+   */
+  private async extractBlockingEntities(tiles: PageTile[], scale?: DrawingScale): Promise<GeoEntity[]> {
+    const blockingEntities: GeoEntity[] = [];
+
+    for (const tile of tiles) {
+      try {
+        const client = getOpenAIClient();
+        
+        const response = await client.chat.completions.create({
+          model: "gpt-4o",
+          max_tokens: 2000,
+          temperature: 0,
+          messages: [
+            {
+              role: "user",
+              content: [
+                {
+                  type: "image_url",
+                  image_url: {
+                    url: tile.imageData,
+                    detail: "high"
+                  }
+                },
+                {
+                  type: "text",
+                  text: `Extract ALL blocking entities from this construction drawing. Return ONLY a JSON array:
+
+[
+  {
+    "id": "blocking_id",
+    "type": "blocking",
+    "confidence": 0.0-1.0,
+    "evidenceBox": {"x": 0.0-1.0, "y": 0.0-1.0, "width": 0.0-1.0, "height": 0.0-1.0},
+    "properties": {
+      "blockingType": "solid|cross|metal|composite",
+      "size": "2x8|2x10|2x12|metal",
+      "spacing": 48|96,
+      "species": "SPF|DF-L|SYP|metal",
+      "grade": "No.2|No.1|galvanized",
+      "treatment": "none|pressure_treated|fire_retardant",
+      "purpose": "fire|structural|thermal|acoustic",
+      "fireRating": "1hr|2hr|none",
+      "installationMethod": "between_joists|under_joists|over_joists",
+      "fastenerType": "16d_common|10d_common|screws|clips",
+      "fastenerSize": "3.5\"|2.5\"|#10|#12",
+      "fastenerSpacing": "16\"|12\"|8\""
+    },
+    "location": {
+      "level": "basement|first|second|roof",
+      "area": "north|south|east|west|center",
+      "coordinates": [0, 0],
+      "sheetRef": "",
+      "detailRef": ""
+    },
+    "assumptions": [],
+    "evidence": {
+      "source": "plan|section|detail|note",
+      "confidence": 0.0,
+      "notes": ""
+    }
+  }
+]
+
+Focus on:
+- Blocking type and purpose
+- Installation method and spacing
+- Fire rating requirements
+- Fastener specifications`
+                }
+              ]
+            }
+          ]
+        });
+
+        const content = response.choices[0]?.message?.content;
+        if (content) {
+          try {
+            const entities = JSON.parse(content);
+            if (Array.isArray(entities)) {
+              blockingEntities.push(...entities.filter(e => e.type === "blocking"));
+            }
+          } catch (parseError) {
+            console.warn("[DrawingUnderstanding] Failed to parse blocking entities:", parseError);
+          }
+        }
+      } catch (error) {
+        console.warn("[DrawingUnderstanding] Failed to extract blocking entities from tile:", error);
+      }
+    }
+
+    return blockingEntities;
+  }
+
+  /**
+   * Extract hanger entities
+   */
+  private async extractHangerEntities(tiles: PageTile[], scale?: DrawingScale): Promise<GeoEntity[]> {
+    const hangerEntities: GeoEntity[] = [];
+
+    for (const tile of tiles) {
+      try {
+        const client = getOpenAIClient();
+        
+        const response = await client.chat.completions.create({
+          model: "gpt-4o",
+          max_tokens: 2000,
+          temperature: 0,
+          messages: [
+            {
+              role: "user",
+              content: [
+                {
+                  type: "image_url",
+                  image_url: {
+                    url: tile.imageData,
+                    detail: "high"
+                  }
+                },
+                {
+                  type: "text",
+                  text: `Extract ALL hanger entities from this construction drawing. Return ONLY a JSON array:
+
+[
+  {
+    "id": "hanger_id",
+    "type": "hanger",
+    "confidence": 0.0-1.0,
+    "evidenceBox": {"x": 0.0-1.0, "y": 0.0-1.0, "width": 0.0-1.0, "height": 0.0-1.0},
+    "properties": {
+      "hangerType": "joist_hanger|beam_hanger|post_anchor|strap|tie",
+      "size": "2x6|2x8|2x10|2x12|custom",
+      "material": "galvanized_steel|stainless_steel|plain_steel",
+      "loadRating": 500|1000|1500|2000|3000|5000,
+      "memberSize": "2x6|2x8|2x10|2x12",
+      "fastenerType": "joist_hanger_nail|structural_screw|bolt",
+      "fastenerQuantity": 4|6|8|10|12,
+      "seismicRated": true|false,
+      "windRated": true|false,
+      "manufacturer": "Simpson|USP|MiTek|other",
+      "model": "U26|U28|U210|custom",
+      "quantity": 1
+    },
+    "location": {
+      "level": "basement|first|second|roof",
+      "area": "north|south|east|west|center",
+      "coordinates": [0, 0],
+      "sheetRef": "",
+      "detailRef": ""
+    },
+    "assumptions": [],
+    "evidence": {
+      "source": "plan|detail|schedule|note",
+      "confidence": 0.0,
+      "notes": ""
+    }
+  }
+]
+
+Focus on:
+- Hanger type and load rating
+- Member size compatibility
+- Fastener specifications
+- Seismic and wind ratings
+- Manufacturer and model details`
+                }
+              ]
+            }
+          ]
+        });
+
+        const content = response.choices[0]?.message?.content;
+        if (content) {
+          try {
+            const entities = JSON.parse(content);
+            if (Array.isArray(entities)) {
+              hangerEntities.push(...entities.filter(e => e.type === "hanger"));
+            }
+          } catch (parseError) {
+            console.warn("[DrawingUnderstanding] Failed to parse hanger entities:", parseError);
+          }
+        }
+      } catch (error) {
+        console.warn("[DrawingUnderstanding] Failed to extract hanger entities from tile:", error);
+      }
+    }
+
+    return hangerEntities;
+  }
+
+  /**
+   * Extract plate entities (top plates, sole plates, etc.)
+   */
+  private async extractPlateEntities(tiles: PageTile[], scale?: DrawingScale): Promise<GeoEntity[]> {
+    const plateEntities: GeoEntity[] = [];
+
+    for (const tile of tiles) {
+      try {
+        const client = getOpenAIClient();
+        
+        const response = await client.chat.completions.create({
+          model: "gpt-4o",
+          max_tokens: 2000,
+          temperature: 0,
+          messages: [
+            {
+              role: "user",
+              content: [
+                {
+                  type: "image_url",
+                  image_url: {
+                    url: tile.imageData,
+                    detail: "high"
+                  }
+                },
+                {
+                  type: "text",
+                  text: `Extract ALL plate entities from this construction drawing. Return ONLY a JSON array:
+
+[
+  {
+    "id": "plate_id",
+    "type": "plate",
+    "confidence": 0.0-1.0,
+    "evidenceBox": {"x": 0.0-1.0, "y": 0.0-1.0, "width": 0.0-1.0, "height": 0.0-1.0},
+    "properties": {
+      "plateType": "top|cap|sole|sill|double_top",
+      "size": "2x4|2x6|2x8",
+      "length": 0,
+      "species": "SPF|DF-L|SYP",
+      "grade": "No.2|No.1|select",
+      "treatment": "none|pressure_treated",
+      "stockLength": 8|10|12|14|16|20,
+      "spliceCount": 0,
+      "wallType": "exterior|interior|bearing|non_bearing"
+    },
+    "location": {
+      "level": "basement|first|second|roof",
+      "area": "north|south|east|west|perimeter|interior",
+      "coordinates": [0, 0],
+      "sheetRef": "",
+      "detailRef": ""
+    },
+    "assumptions": [],
+    "evidence": {
+      "source": "plan|section|detail|note",
+      "confidence": 0.0,
+      "notes": ""
+    }
+  }
+]
+
+Focus on:
+- Plate type and position
+- Wall length and splicing
+- Material specifications
+- Stock length considerations`
+                }
+              ]
+            }
+          ]
+        });
+
+        const content = response.choices[0]?.message?.content;
+        if (content) {
+          try {
+            const entities = JSON.parse(content);
+            if (Array.isArray(entities)) {
+              plateEntities.push(...entities.filter(e => e.type === "plate"));
+            }
+          } catch (parseError) {
+            console.warn("[DrawingUnderstanding] Failed to parse plate entities:", parseError);
+          }
+        }
+      } catch (error) {
+        console.warn("[DrawingUnderstanding] Failed to extract plate entities from tile:", error);
+      }
+    }
+
+    return plateEntities;
+  }
+
+  /**
+   * Extract stud entities
+   */
+  private async extractStudEntities(tiles: PageTile[], scale?: DrawingScale): Promise<GeoEntity[]> {
+    const studEntities: GeoEntity[] = [];
+
+    for (const tile of tiles) {
+      try {
+        const client = getOpenAIClient();
+        
+        const response = await client.chat.completions.create({
+          model: "gpt-4o",
+          max_tokens: 2000,
+          temperature: 0,
+          messages: [
+            {
+              role: "user",
+              content: [
+                {
+                  type: "image_url",
+                  image_url: {
+                    url: tile.imageData,
+                    detail: "high"
+                  }
+                },
+                {
+                  type: "text",
+                  text: `Extract ALL stud entities from this construction drawing. Return ONLY a JSON array:
+
+[
+  {
+    "id": "stud_id",
+    "type": "stud",
+    "confidence": 0.0-1.0,
+    "evidenceBox": {"x": 0.0-1.0, "y": 0.0-1.0, "width": 0.0-1.0, "height": 0.0-1.0},
+    "properties": {
+      "studType": "common|king|jack|cripple|corner|partition",
+      "size": "2x4|2x6|2x8",
+      "spacing": 12|16|19.2|24,
+      "height": 8|9|10|12,
+      "wallLength": 0,
+      "species": "SPF|DF-L|SYP",
+      "grade": "No.2|No.1|select",
+      "treatment": "none|pressure_treated",
+      "cornerStuds": 2|3|4,
+      "tIntersectionStuds": 1|2|3,
+      "wallType": "exterior|interior|bearing|non_bearing|shear"
+    },
+    "location": {
+      "level": "basement|first|second|roof",
+      "area": "north|south|east|west|interior",
+      "coordinates": [0, 0],
+      "sheetRef": "",
+      "detailRef": ""
+    },
+    "assumptions": [],
+    "evidence": {
+      "source": "plan|section|detail|note",
+      "confidence": 0.0,
+      "notes": ""
+    }
+  }
+]
+
+Focus on:
+- Stud spacing and wall length
+- Corner and intersection details
+- Wall type and structural purpose
+- Height and material specifications`
+                }
+              ]
+            }
+          ]
+        });
+
+        const content = response.choices[0]?.message?.content;
+        if (content) {
+          try {
+            const entities = JSON.parse(content);
+            if (Array.isArray(entities)) {
+              studEntities.push(...entities.filter(e => e.type === "stud"));
+            }
+          } catch (parseError) {
+            console.warn("[DrawingUnderstanding] Failed to parse stud entities:", parseError);
+          }
+        }
+      } catch (error) {
+        console.warn("[DrawingUnderstanding] Failed to extract stud entities from tile:", error);
+      }
+    }
+
+    return studEntities;
   }
 
   /**

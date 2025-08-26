@@ -102,6 +102,49 @@ export interface MaterialSpec {
   blockingPurpose?: string;
   fireRating?: string;
   soundRating?: string;
+  // Joist specific fields
+  joistType?: 'floor' | 'ceiling' | 'roof';
+  joistSpacing?: number;
+  joistSpan?: number;
+  engineeredType?: 'I-joist' | 'LVL' | 'LSL' | 'PSL' | 'solid_sawn' | 'truss';
+  hangerType?: string;
+  hangerSize?: string;
+  hangerMaterial?: string;
+  hangerLoadRating?: number;
+  blockingSpacing?: number;
+  bridgingType?: string;
+  bridgingSpacing?: number;
+  // Rafter specific fields
+  rafterType?: 'common' | 'hip' | 'valley' | 'jack' | 'ridge';
+  rafterSpacing?: number;
+  rafterSpan?: number;
+  pitch?: number;
+  overhang?: number;
+  ridgeBoard?: string;
+  collarTies?: string;
+  rafterTies?: string;
+  birdsCut?: boolean;
+  plumbCut?: boolean;
+  // Beam specific fields
+  beamType?: 'header' | 'girder' | 'ridge' | 'collar' | 'tie';
+  beamSpan?: number;
+  designLoad?: number;
+  deflectionLimit?: string;
+  connectionType?: string;
+  // Load specifications
+  liveLoad?: number;
+  deadLoad?: number;
+  snowLoad?: number;
+  windLoad?: number;
+  seismicRated?: boolean;
+  windRated?: boolean;
+  // Manufacturing details
+  manufacturer?: string;
+  model?: string;
+  certificationMark?: string;
+  // Installation specifications
+  installationMethod?: string;
+  installationNotes?: string;
 }
 
 export interface ItemContext {
@@ -425,7 +468,7 @@ export interface GeoEntity {
   };
 }
 
-export type EntityType = 'wall' | 'opening' | 'grid' | 'dimension' | 'framing_member' | 'symbol' | 'room' | 'text_label' | 'connector' | 'fastener';
+export type EntityType = 'wall' | 'opening' | 'grid' | 'dimension' | 'framing_member' | 'symbol' | 'room' | 'text_label' | 'connector' | 'fastener' | 'joist' | 'rafter' | 'beam' | 'column' | 'brace' | 'blocking' | 'bridging' | 'hanger' | 'plate' | 'stud' | 'sheathing' | 'header' | 'sill' | 'cap_plate' | 'sole_plate' | 'engineered_lumber' | 'truss' | 'purlin' | 'girt' | 'post' | 'girder';
 
 export interface WallPolyline extends GeoEntity {
   type: 'wall';
@@ -550,3 +593,128 @@ export type DrawingFlagType =
   | 'MISSING_WALL_TYPE'
   | 'MISSING_HEADER_SPEC'
   | 'MISSING_LOAD_RATING';
+
+// Enrichment Module Interface
+export interface EnrichmentModule {
+  name: string;
+  process(
+    lineItems: TakeoffLineItem[],
+    context: EnrichmentContext,
+    onProgress?: (progress: number) => void
+  ): Promise<EnrichmentResult>;
+}
+
+export interface EnrichmentResult {
+  enrichedLineItems: TakeoffLineItem[];
+  flags: TakeoffFlag[];
+  confidence: number;
+}
+
+// Enhanced structural member interfaces
+export interface JoistEntity extends GeoEntity {
+  type: 'joist';
+  joistType: 'floor' | 'ceiling' | 'roof';
+  size: string;
+  spacing: number;
+  span: number;
+  properties: {
+    species: string;
+    grade: string;
+    treatment?: string;
+    engineeredType?: 'I-joist' | 'LVL' | 'LSL' | 'PSL' | 'solid_sawn';
+    hangerType?: string;
+    hangerSize?: string;
+    blockingSpacing?: number;
+    bridgingType?: string;
+    bridgingSpacing?: number;
+    bearingLength: number;
+    cantilever?: number;
+    loadType: 'residential' | 'commercial' | 'industrial';
+    liveLoad?: number;
+    deadLoad?: number;
+  };
+}
+
+export interface RafterEntity extends GeoEntity {
+  type: 'rafter';
+  rafterType: 'common' | 'hip' | 'valley' | 'jack' | 'ridge';
+  size: string;
+  spacing: number;
+  span: number;
+  properties: {
+    species: string;
+    grade: string;
+    treatment?: string;
+    engineeredType?: 'I-joist' | 'LVL' | 'LSL' | 'PSL' | 'solid_sawn';
+    pitch: number;
+    overhang: number;
+    ridgeBoard?: string;
+    collarTies?: string;
+    rafterTies?: string;
+    hangerType?: string;
+    hangerSize?: string;
+    bearingLength: number;
+    birdsCut?: boolean;
+    plumbCut?: boolean;
+    loadType: 'snow' | 'wind' | 'seismic' | 'standard';
+    snowLoad?: number;
+    windLoad?: number;
+  };
+}
+
+export interface BeamEntity extends GeoEntity {
+  type: 'beam';
+  beamType: 'header' | 'girder' | 'ridge' | 'collar' | 'tie';
+  size: string;
+  span: number;
+  properties: {
+    species: string;
+    grade: string;
+    treatment?: string;
+    engineeredType?: 'glulam' | 'LVL' | 'LSL' | 'PSL' | 'solid_sawn' | 'steel';
+    plyCount?: number;
+    bearingLength: number;
+    connectionType?: string;
+    hangerType?: string;
+    hangerSize?: string;
+    loadType: 'point' | 'distributed' | 'uniform';
+    designLoad?: number;
+    deflectionLimit?: string;
+  };
+}
+
+export interface BlockingEntity extends GeoEntity {
+  type: 'blocking';
+  blockingType: 'solid' | 'cross' | 'metal' | 'composite';
+  size: string;
+  spacing: number;
+  properties: {
+    species: string;
+    grade: string;
+    treatment?: string;
+    purpose: 'fire' | 'structural' | 'thermal' | 'acoustic';
+    fireRating?: string;
+    installationMethod: 'between_joists' | 'under_joists' | 'over_joists';
+    fastenerType: string;
+    fastenerSize: string;
+    fastenerSpacing: string;
+  };
+}
+
+export interface HangerEntity extends GeoEntity {
+  type: 'hanger';
+  hangerType: 'joist_hanger' | 'beam_hanger' | 'post_anchor' | 'strap' | 'tie';
+  size: string;
+  properties: {
+    material: 'galvanized_steel' | 'stainless_steel' | 'plain_steel';
+    loadRating: number;
+    memberSize: string;
+    fastenerType: string;
+    fastenerQuantity: number;
+    seismicRated: boolean;
+    windRated: boolean;
+    manufacturer?: string;
+    model?: string;
+    installationNotes?: string;
+  };
+}

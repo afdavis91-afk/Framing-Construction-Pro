@@ -16,6 +16,25 @@ import PricingModal from "../components/pricing/PricingModal";
 
 type TakeoffResultsRouteProp = RouteProp<RootStackParamList, "TakeoffResults">;
 
+// Helper function to categorize materials by scope
+function getCategoryFromScope(scope: string): string {
+  const lowerScope = scope.toLowerCase();
+  
+  if (lowerScope.includes("joist")) return "Joists";
+  if (lowerScope.includes("rafter")) return "Rafters";
+  if (lowerScope.includes("beam") || lowerScope.includes("header")) return "Beams/Headers";
+  if (lowerScope.includes("stud")) return "Studs";
+  if (lowerScope.includes("plate")) return "Plates";
+  if (lowerScope.includes("blocking")) return "Blocking";
+  if (lowerScope.includes("sheathing")) return "Sheathing";
+  if (lowerScope.includes("hanger") || lowerScope.includes("connector")) return "Connectors";
+  if (lowerScope.includes("fastener")) return "Fasteners";
+  if (lowerScope.includes("wall")) return "Walls";
+  if (lowerScope.includes("opening")) return "Openings";
+  
+  return "Other";
+}
+
 export default function TakeoffResultsScreen() {
   const route = useRoute<TakeoffResultsRouteProp>();
   const { takeoffId, projectId } = route.params;
@@ -296,7 +315,28 @@ export default function TakeoffResultsScreen() {
 
       {/* Line Items Section Title */}
       <View className="p-4">
-        <Text className="text-lg font-semibold text-gray-900 mb-3">Line Items</Text>
+        <Text className="text-lg font-semibold text-gray-900 mb-3">
+          Line Items ({items.length} total)
+        </Text>
+        
+        {/* Material Category Summary */}
+        <View className="flex-row flex-wrap gap-2 mb-3">
+          {(() => {
+            const categories = new Map<string, number>();
+            items.forEach(item => {
+              const category = getCategoryFromScope(item.context.scope);
+              categories.set(category, (categories.get(category) || 0) + 1);
+            });
+            
+            return Array.from(categories.entries()).map(([category, count]) => (
+              <View key={category} className="bg-blue-100 px-2 py-1 rounded-full">
+                <Text className="text-xs text-blue-700">
+                  {category}: {count}
+                </Text>
+              </View>
+            ));
+          })()}
+        </View>
       </View>
     </>
   );

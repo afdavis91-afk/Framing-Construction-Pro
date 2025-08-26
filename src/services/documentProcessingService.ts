@@ -105,6 +105,9 @@ export class DocumentProcessingService {
 
       onProgress?.(90);
 
+      // Validate material capture completeness
+      const validationFlags = this.validateMaterialCapture(enrichedLineItems, drawingAnalysis);
+
       const takeoff: Omit<Takeoff, "id" | "createdAt" | "updatedAt"> = {
         project: analysisResult.projectInfo,
         wallTypes: [],
@@ -117,6 +120,7 @@ export class DocumentProcessingService {
         flags: [
           ...analysisResult.flags,
           ...(drawingAnalysis?.flags || []),
+          ...validationFlags,
           // Add processing flags
           {
             type: "PROCESSING_COMPLETE",
@@ -472,6 +476,41 @@ export class DocumentProcessingService {
       return this.createFastenerLineItem(entity, document, page);
     }
 
+    // Convert joists to joist items
+    if (entity.type === "joist") {
+      return this.createJoistLineItem(entity, document, page);
+    }
+
+    // Convert rafters to rafter items
+    if (entity.type === "rafter") {
+      return this.createRafterLineItem(entity, document, page);
+    }
+
+    // Convert beams to beam items
+    if (entity.type === "beam" || entity.type === "header") {
+      return this.createBeamLineItem(entity, document, page);
+    }
+
+    // Convert blocking to blocking items
+    if (entity.type === "blocking") {
+      return this.createBlockingLineItem(entity, document, page);
+    }
+
+    // Convert hangers to hanger items
+    if (entity.type === "hanger") {
+      return this.createHangerLineItem(entity, document, page);
+    }
+
+    // Convert plates to plate items
+    if (entity.type === "plate" || entity.type === "cap_plate" || entity.type === "sole_plate") {
+      return this.createPlateLineItem(entity, document, page);
+    }
+
+    // Convert studs to stud items
+    if (entity.type === "stud") {
+      return this.createStudLineItem(entity, document, page);
+    }
+
     return null;
   }
 
@@ -752,6 +791,604 @@ export class DocumentProcessingService {
     if (!length || !height) return 0;
     const totalArea = length * height;
     return totalArea - (openings || 0);
+  }
+
+  /**
+   * Create a joist line item from a joist entity
+   */
+  private createJoistLineItem(entity: any, document: ProjectDocument, page: any): any {
+    const props = entity.properties || {};
+    
+    return {
+      itemId: `${entity.type.toUpperCase()}_${props.joistType || 'FLOOR'}_${props.size || '2X10'}`,
+      uom: "EA",
+      qty: this.calculateJoistCount(props.span, props.spacing),
+      material: {
+        spec: props.size || "2x10",
+        grade: props.grade || "No.2",
+        species: props.species || "SPF",
+        treatment: props.treatment || "",
+        thickness: this.parseSize(props.size)?.thickness || 0,
+        width: this.parseSize(props.size)?.width || 0,
+        length: props.span || 0,
+        joistType: props.joistType || "floor",
+        joistSpacing: props.spacing || 16,
+        joistSpan: props.span || 0,
+        engineeredType: props.engineeredType || "solid_sawn",
+        hangerType: props.hangerType || "",
+        hangerSize: props.hangerSize || "",
+        blockingSpacing: props.blockingSpacing || 48,
+        bridgingType: props.bridgingType || "solid",
+        bridgingSpacing: props.bridgingSpacing || 96,
+        bearingLength: props.bearingLength || 1.5,
+        liveLoad: props.liveLoad || 40,
+        deadLoad: props.deadLoad || 10,
+      },
+      context: {
+        scope: "joist",
+        wallType: "",
+        level: entity.location?.level || "UNKNOWN",
+        sheetRef: page.sheetId,
+        viewRef: page.title,
+        bbox: [0, 0, 0, 0],
+        sourceNotes: [],
+      },
+      assumptions: [
+        `Joist type: ${props.joistType || "floor"}`,
+        `Spacing: ${props.spacing || 16}" o.c.`,
+        `Span: ${props.span || 0}'`,
+        `Bearing length: ${props.bearingLength || 1.5}"`,
+        `Live load: ${props.liveLoad || 40} psf`,
+        `Dead load: ${props.deadLoad || 10} psf`,
+      ],
+      confidence: entity.confidence || 0.8,
+      evidenceRefs: [{
+        documentId: document.id,
+        pageNumber: page.pageNumber,
+        coordinates: entity.evidenceBox,
+        description: `Joist entity: ${entity.type}`,
+      }],
+      quantificationRule: {
+        ruleType: "joist_count",
+        description: "Joist count = ceil(span / spacing) + 1",
+        formula: `ceil(${props.span || 0} / ${props.spacing || 16}) + 1`,
+        assumptions: ["Standard joist spacing", "End joists included"],
+        source: page.sheetId,
+      },
+    };
+  }
+
+  /**
+   * Create a rafter line item from a rafter entity
+   */
+  private createRafterLineItem(entity: any, document: ProjectDocument, page: any): any {
+    const props = entity.properties || {};
+    
+    return {
+      itemId: `${entity.type.toUpperCase()}_${props.rafterType || 'COMMON'}_${props.size || '2X8'}`,
+      uom: "EA",
+      qty: this.calculateRafterCount(props.span, props.spacing, props.pitch),
+      material: {
+        spec: props.size || "2x8",
+        grade: props.grade || "No.2",
+        species: props.species || "SPF",
+        treatment: props.treatment || "",
+        thickness: this.parseSize(props.size)?.thickness || 0,
+        width: this.parseSize(props.size)?.width || 0,
+        length: this.calculateRafterLength(props.span, props.pitch, props.overhang),
+        rafterType: props.rafterType || "common",
+        rafterSpacing: props.spacing || 16,
+        rafterSpan: props.span || 0,
+        pitch: props.pitch || 6,
+        overhang: props.overhang || 12,
+        ridgeBoard: props.ridgeBoard || "2x10",
+        collarTies: props.collarTies || "",
+        rafterTies: props.rafterTies || "",
+        birdsCut: props.birdsCut || true,
+        plumbCut: props.plumbCut || true,
+        bearingLength: props.bearingLength || 1.5,
+        snowLoad: props.snowLoad || 30,
+        windLoad: props.windLoad || 20,
+      },
+      context: {
+        scope: "rafter",
+        wallType: "",
+        level: entity.location?.level || "UNKNOWN",
+        sheetRef: page.sheetId,
+        viewRef: page.title,
+        bbox: [0, 0, 0, 0],
+        sourceNotes: [],
+      },
+      assumptions: [
+        `Rafter type: ${props.rafterType || "common"}`,
+        `Spacing: ${props.spacing || 16}" o.c.`,
+        `Span: ${props.span || 0}'`,
+        `Pitch: ${props.pitch || 6}/12`,
+        `Overhang: ${props.overhang || 12}"`,
+        `Snow load: ${props.snowLoad || 30} psf`,
+        `Wind load: ${props.windLoad || 20} psf`,
+      ],
+      confidence: entity.confidence || 0.8,
+      evidenceRefs: [{
+        documentId: document.id,
+        pageNumber: page.pageNumber,
+        coordinates: entity.evidenceBox,
+        description: `Rafter entity: ${entity.type}`,
+      }],
+      quantificationRule: {
+        ruleType: "rafter_count",
+        description: "Rafter count = ceil(span / spacing) + 1",
+        formula: `ceil(${props.span || 0} / ${props.spacing || 16}) + 1`,
+        assumptions: ["Standard rafter spacing", "Ridge and eave rafters included"],
+        source: page.sheetId,
+      },
+    };
+  }
+
+  /**
+   * Create a beam line item from a beam entity
+   */
+  private createBeamLineItem(entity: any, document: ProjectDocument, page: any): any {
+    const props = entity.properties || {};
+    
+    return {
+      itemId: `${entity.type.toUpperCase()}_${props.beamType || 'HEADER'}_${props.size || '2X12'}`,
+      uom: "EA",
+      qty: 1,
+      material: {
+        spec: props.size || "2x12",
+        grade: props.grade || "No.2",
+        species: props.species || "SPF",
+        treatment: props.treatment || "",
+        thickness: this.parseSize(props.size)?.thickness || 0,
+        width: this.parseSize(props.size)?.width || 0,
+        length: props.span || 0,
+        plyCount: props.plyCount || 2,
+        beamType: props.beamType || "header",
+        beamSpan: props.span || 0,
+        engineeredType: props.engineeredType || "solid_sawn",
+        bearingLength: props.bearingLength || 3,
+        connectionType: props.connectionType || "bearing",
+        hangerType: props.hangerType || "",
+        hangerSize: props.hangerSize || "",
+        designLoad: props.designLoad || 1000,
+        deflectionLimit: props.deflectionLimit || "L/360",
+      },
+      context: {
+        scope: "beam",
+        wallType: "",
+        level: entity.location?.level || "UNKNOWN",
+        sheetRef: page.sheetId,
+        viewRef: page.title,
+        bbox: [0, 0, 0, 0],
+        sourceNotes: [],
+      },
+      assumptions: [
+        `Beam type: ${props.beamType || "header"}`,
+        `Span: ${props.span || 0}'`,
+        `Ply count: ${props.plyCount || 2}`,
+        `Bearing length: ${props.bearingLength || 3}"`,
+        `Design load: ${props.designLoad || 1000} lbs`,
+        `Deflection limit: ${props.deflectionLimit || "L/360"}`,
+      ],
+      confidence: entity.confidence || 0.8,
+      evidenceRefs: [{
+        documentId: document.id,
+        pageNumber: page.pageNumber,
+        coordinates: entity.evidenceBox,
+        description: `Beam entity: ${entity.type}`,
+      }],
+      quantificationRule: {
+        ruleType: "beam_count",
+        description: "Count of beams required",
+        formula: "1",
+        assumptions: ["Single beam per opening or span"],
+        source: page.sheetId,
+      },
+    };
+  }
+
+  /**
+   * Create a blocking line item from a blocking entity
+   */
+  private createBlockingLineItem(entity: any, document: ProjectDocument, page: any): any {
+    const props = entity.properties || {};
+    
+    return {
+      itemId: `${entity.type.toUpperCase()}_${props.blockingType || 'SOLID'}_${props.size || '2X10'}`,
+      uom: "LF",
+      qty: this.calculateBlockingLength(props.spacing, props.joistCount),
+      material: {
+        spec: props.size || "2x10",
+        grade: props.grade || "No.2",
+        species: props.species || "SPF",
+        treatment: props.treatment || "",
+        thickness: this.parseSize(props.size)?.thickness || 0,
+        width: this.parseSize(props.size)?.width || 0,
+        length: props.length || 14.5,
+        blockingPurpose: props.purpose || "structural",
+        fireRating: props.fireRating || "",
+        fastenerType: props.fastenerType || "16d common",
+        fastenerSize: props.fastenerSize || "3.5\"",
+      },
+      context: {
+        scope: "blocking",
+        wallType: "",
+        level: entity.location?.level || "UNKNOWN",
+        sheetRef: page.sheetId,
+        viewRef: page.title,
+        bbox: [0, 0, 0, 0],
+        sourceNotes: [],
+      },
+      assumptions: [
+        `Blocking type: ${props.blockingType || "solid"}`,
+        `Purpose: ${props.purpose || "structural"}`,
+        `Spacing: ${props.spacing || 48}" o.c.`,
+        `Installation: ${props.installationMethod || "between_joists"}`,
+        `Fastener: ${props.fastenerType || "16d common"}`,
+      ],
+      confidence: entity.confidence || 0.8,
+      evidenceRefs: [{
+        documentId: document.id,
+        pageNumber: page.pageNumber,
+        coordinates: entity.evidenceBox,
+        description: `Blocking entity: ${entity.type}`,
+      }],
+      quantificationRule: {
+        ruleType: "blocking_length",
+        description: "Blocking length = joist count × joist depth",
+        formula: `${props.joistCount || 0} × ${props.length || 14.5}`,
+        assumptions: ["Solid blocking between joists", "Standard joist depth"],
+        source: page.sheetId,
+      },
+    };
+  }
+
+  /**
+   * Create a hanger line item from a hanger entity
+   */
+  private createHangerLineItem(entity: any, document: ProjectDocument, page: any): any {
+    const props = entity.properties || {};
+    
+    return {
+      itemId: `${entity.type.toUpperCase()}_${props.hangerType || 'JOIST'}_${props.size || '2X10'}`,
+      uom: "EA",
+      qty: props.quantity || 1,
+      material: {
+        spec: props.hangerType || "joist_hanger",
+        grade: props.material || "galvanized_steel",
+        size: props.size || "2x10",
+        hangerType: props.hangerType || "joist_hanger",
+        hangerSize: props.size || "2x10",
+        hangerMaterial: props.material || "galvanized_steel",
+        hangerLoadRating: props.loadRating || 1500,
+        fastenerType: props.fastenerType || "joist_hanger_nail",
+        manufacturer: props.manufacturer || "",
+        model: props.model || "",
+        seismicRated: props.seismicRated || false,
+        windRated: props.windRated || false,
+      },
+      context: {
+        scope: "hanger",
+        wallType: "",
+        level: entity.location?.level || "UNKNOWN",
+        sheetRef: page.sheetId,
+        viewRef: page.title,
+        bbox: [0, 0, 0, 0],
+        sourceNotes: [],
+      },
+      assumptions: [
+        `Hanger type: ${props.hangerType || "joist_hanger"}`,
+        `Member size: ${props.size || "2x10"}`,
+        `Load rating: ${props.loadRating || 1500} lbs`,
+        `Material: ${props.material || "galvanized_steel"}`,
+        `Fastener: ${props.fastenerType || "joist_hanger_nail"}`,
+        `Quantity: ${props.quantity || 1}`,
+      ],
+      confidence: entity.confidence || 0.8,
+      evidenceRefs: [{
+        documentId: document.id,
+        pageNumber: page.pageNumber,
+        coordinates: entity.evidenceBox,
+        description: `Hanger entity: ${entity.type}`,
+      }],
+      quantificationRule: {
+        ruleType: "hanger_count",
+        description: "Count of hangers required",
+        formula: `${props.quantity || 1}`,
+        assumptions: ["One hanger per connection point"],
+        source: page.sheetId,
+      },
+    };
+  }
+
+  /**
+   * Create a plate line item from a plate entity
+   */
+  private createPlateLineItem(entity: any, document: ProjectDocument, page: any): any {
+    const props = entity.properties || {};
+    
+    return {
+      itemId: `${entity.type.toUpperCase()}_${props.plateType || 'TOP'}_${props.size || '2X4'}`,
+      uom: "LF",
+      qty: props.length || 0,
+      material: {
+        spec: props.size || "2x4",
+        grade: props.grade || "No.2",
+        species: props.species || "SPF",
+        treatment: props.treatment || "",
+        thickness: this.parseSize(props.size)?.thickness || 0,
+        width: this.parseSize(props.size)?.width || 0,
+        length: props.stockLength || 16,
+      },
+      context: {
+        scope: "plate",
+        wallType: entity.id,
+        level: entity.location?.level || "UNKNOWN",
+        sheetRef: page.sheetId,
+        viewRef: page.title,
+        bbox: [0, 0, 0, 0],
+        sourceNotes: [],
+      },
+      assumptions: [
+        `Plate type: ${props.plateType || "top"}`,
+        `Wall length: ${props.length || 0}'`,
+        `Stock length: ${props.stockLength || 16}'`,
+        `Splice allowance: 10%`,
+      ],
+      confidence: entity.confidence || 0.8,
+      evidenceRefs: [{
+        documentId: document.id,
+        pageNumber: page.pageNumber,
+        coordinates: entity.evidenceBox,
+        description: `Plate entity: ${entity.type}`,
+      }],
+      quantificationRule: {
+        ruleType: "plate_length",
+        description: "Plate length = wall length + splice allowance",
+        formula: `${props.length || 0} × 1.1`,
+        assumptions: ["10% splice allowance", "Standard stock lengths"],
+        source: page.sheetId,
+      },
+    };
+  }
+
+  /**
+   * Create a stud line item from a stud entity
+   */
+  private createStudLineItem(entity: any, document: ProjectDocument, page: any): any {
+    const props = entity.properties || {};
+    
+    return {
+      itemId: `${entity.type.toUpperCase()}_${props.studType || 'COMMON'}_${props.size || '2X4'}`,
+      uom: "EA",
+      qty: this.calculateStudCount(props.wallLength, props.spacing),
+      material: {
+        spec: props.size || "2x4",
+        grade: props.grade || "No.2",
+        species: props.species || "SPF",
+        treatment: props.treatment || "",
+        thickness: this.parseSize(props.size)?.thickness || 0,
+        width: this.parseSize(props.size)?.width || 0,
+        length: props.height || 8,
+      },
+      context: {
+        scope: "stud",
+        wallType: entity.id,
+        level: entity.location?.level || "UNKNOWN",
+        sheetRef: page.sheetId,
+        viewRef: page.title,
+        bbox: [0, 0, 0, 0],
+        sourceNotes: [],
+      },
+      assumptions: [
+        `Stud spacing: ${props.spacing || 16}" o.c.`,
+        `Wall height: ${props.height || 8}'`,
+        `Wall length: ${props.wallLength || 0}'`,
+        `Corner studs: ${props.cornerStuds || 3}`,
+        `T-intersection studs: ${props.tIntersectionStuds || 2}`,
+      ],
+      confidence: entity.confidence || 0.8,
+      evidenceRefs: [{
+        documentId: document.id,
+        pageNumber: page.pageNumber,
+        coordinates: entity.evidenceBox,
+        description: `Stud entity: ${entity.type}`,
+      }],
+      quantificationRule: {
+        ruleType: "stud_count",
+        description: "Stud count = ceil(length / spacing) + corner studs",
+        formula: `ceil(${props.wallLength || 0} / ${props.spacing || 16}) + ${props.cornerStuds || 3}`,
+        assumptions: ["Standard stud spacing", "Corner stud count from typical details"],
+        source: page.sheetId,
+      },
+    };
+  }
+
+  /**
+   * Helper method to parse lumber size string
+   */
+  private parseSize(sizeStr: string): { thickness: number; width: number } | null {
+    if (!sizeStr) return null;
+    
+    const match = sizeStr.match(/(\d+)x(\d+)/i);
+    if (!match) return null;
+    
+    return {
+      thickness: parseFloat(match[1]),
+      width: parseFloat(match[2]),
+    };
+  }
+
+  /**
+   * Calculate joist count based on span and spacing
+   */
+  private calculateJoistCount(span: number, spacing: number): number {
+    if (!span || !spacing) return 0;
+    return Math.ceil((span * 12) / spacing) + 1; // +1 for end joist
+  }
+
+  /**
+   * Calculate rafter count based on span and spacing
+   */
+  private calculateRafterCount(span: number, spacing: number, pitch: number): number {
+    if (!span || !spacing) return 0;
+    // Account for both sides of roof
+    return Math.ceil((span * 12) / spacing) + 1;
+  }
+
+  /**
+   * Calculate rafter length including pitch and overhang
+   */
+  private calculateRafterLength(span: number, pitch: number, overhang: number): number {
+    if (!span || !pitch) return 0;
+    const rise = (span / 2) * (pitch / 12);
+    const run = span / 2;
+    const rafterLength = Math.sqrt(rise * rise + run * run);
+    return rafterLength + (overhang / 12); // Add overhang
+  }
+
+  /**
+   * Calculate blocking length based on spacing and joist count
+   */
+  private calculateBlockingLength(spacing: number, joistCount: number): number {
+    if (!spacing || !joistCount) return 0;
+    const blockingRows = Math.ceil(spacing / 48); // Blocking every 4 feet
+    return (joistCount - 1) * blockingRows * 14.5; // 14.5" typical joist depth
+  }
+
+  /**
+   * Validate material capture completeness and generate flags
+   */
+  private validateMaterialCapture(lineItems: any[], drawingAnalysis: any): any[] {
+    const flags: any[] = [];
+    const materialCategories = new Map<string, number>();
+
+    // Categorize captured materials
+    lineItems.forEach(item => {
+      const category = this.getCategoryFromItemId(item.itemId);
+      materialCategories.set(category, (materialCategories.get(category) || 0) + 1);
+    });
+
+    // Check for missing structural elements
+    const hasJoists = materialCategories.has("joist");
+    const hasRafters = materialCategories.has("rafter");
+    const hasBeams = materialCategories.has("beam");
+    const hasStuds = materialCategories.has("stud");
+    const hasPlates = materialCategories.has("plate");
+    const hasSheathing = materialCategories.has("sheathing");
+    const hasConnectors = materialCategories.has("connector");
+
+    // Flag missing structural elements based on drawing analysis
+    if (drawingAnalysis?.pages) {
+      const hasFloorPlan = drawingAnalysis.pages.some((p: any) => 
+        p.classification === "plan" && p.title?.toLowerCase().includes("floor")
+      );
+      const hasRoofPlan = drawingAnalysis.pages.some((p: any) => 
+        p.classification === "plan" && p.title?.toLowerCase().includes("roof")
+      );
+      const hasFramingPlan = drawingAnalysis.pages.some((p: any) => 
+        p.title?.toLowerCase().includes("framing")
+      );
+
+      if (hasFloorPlan && !hasJoists) {
+        flags.push({
+          type: "MISSING_STRUCTURAL_ELEMENT",
+          message: "Floor plan detected but no joists found in takeoff",
+          severity: "medium",
+          sheets: ["floor_plan"],
+          resolved: false,
+        });
+      }
+
+      if (hasRoofPlan && !hasRafters) {
+        flags.push({
+          type: "MISSING_STRUCTURAL_ELEMENT",
+          message: "Roof plan detected but no rafters found in takeoff",
+          severity: "medium",
+          sheets: ["roof_plan"],
+          resolved: false,
+        });
+      }
+
+      if (hasFramingPlan && (!hasJoists && !hasRafters)) {
+        flags.push({
+          type: "MISSING_STRUCTURAL_ELEMENT",
+          message: "Framing plan detected but no structural framing members found",
+          severity: "high",
+          sheets: ["framing_plan"],
+          resolved: false,
+        });
+      }
+    }
+
+    // Check for incomplete specifications
+    lineItems.forEach(item => {
+      if (item.context.scope.toLowerCase().includes("joist") && !item.material.hangerType) {
+        flags.push({
+          type: "INCOMPLETE_SPECIFICATION",
+          message: `Joist ${item.itemId} missing hanger specification`,
+          severity: "low",
+          sheets: [item.context.sheetRef],
+          resolved: false,
+        });
+      }
+
+      if (item.context.scope.toLowerCase().includes("beam") && !item.material.bearingLength) {
+        flags.push({
+          type: "INCOMPLETE_SPECIFICATION",
+          message: `Beam ${item.itemId} missing bearing length specification`,
+          severity: "medium",
+          sheets: [item.context.sheetRef],
+          resolved: false,
+        });
+      }
+
+      if (item.confidence < 0.6) {
+        flags.push({
+          type: "LOW_CONFIDENCE_MATERIAL",
+          message: `Low confidence (${Math.round(item.confidence * 100)}%) for ${item.itemId}`,
+          severity: "medium",
+          sheets: [item.context.sheetRef],
+          resolved: false,
+        });
+      }
+    });
+
+    // Generate material completeness summary
+    const totalCategories = materialCategories.size;
+    const expectedCategories = 7; // studs, plates, joists, rafters, beams, sheathing, connectors
+
+    if (totalCategories < expectedCategories * 0.7) {
+      flags.push({
+        type: "INCOMPLETE_MATERIAL_CAPTURE",
+        message: `Only ${totalCategories} of ${expectedCategories} expected material categories found`,
+        severity: "medium",
+        sheets: ["all"],
+        resolved: false,
+      });
+    }
+
+    return flags;
+  }
+
+  /**
+   * Get material category from item ID
+   */
+  private getCategoryFromItemId(itemId: string): string {
+    const lowerItemId = itemId.toLowerCase();
+    
+    if (lowerItemId.includes("joist")) return "joist";
+    if (lowerItemId.includes("rafter")) return "rafter";
+    if (lowerItemId.includes("beam") || lowerItemId.includes("header")) return "beam";
+    if (lowerItemId.includes("stud")) return "stud";
+    if (lowerItemId.includes("plate")) return "plate";
+    if (lowerItemId.includes("blocking")) return "blocking";
+    if (lowerItemId.includes("sheathing")) return "sheathing";
+    if (lowerItemId.includes("hanger") || lowerItemId.includes("connector")) return "connector";
+    if (lowerItemId.includes("fastener")) return "fastener";
+    
+    return "other";
   }
 
   async processMultipleDocuments(

@@ -41,7 +41,40 @@ export default function LineItemCard({
 
         <Text className="text-sm text-gray-600 mb-2">
           {item.material.spec} {item.material.grade}
+          {item.material.species && ` ${item.material.species}`}
+          {item.material.treatment && ` (${item.material.treatment})`}
         </Text>
+
+        {/* Enhanced material details for structural members */}
+        {(item.material.joistType || item.material.rafterType || item.material.beamType || item.material.hangerType) && (
+          <View className="mb-2">
+            {item.material.joistType && (
+              <Text className="text-xs text-blue-600">
+                {item.material.joistType} joist • {item.material.joistSpacing}" o.c. • {item.material.joistSpan}' span
+              </Text>
+            )}
+            {item.material.rafterType && (
+              <Text className="text-xs text-blue-600">
+                {item.material.rafterType} rafter • {item.material.rafterSpacing}" o.c. • {item.material.pitch}/12 pitch
+              </Text>
+            )}
+            {item.material.beamType && (
+              <Text className="text-xs text-blue-600">
+                {item.material.beamType} • {item.material.beamSpan}' span • {item.material.plyCount || 1} ply
+              </Text>
+            )}
+            {item.material.hangerType && (
+              <Text className="text-xs text-purple-600">
+                {item.material.hangerType} • {item.material.hangerLoadRating}# rating
+              </Text>
+            )}
+            {item.material.engineeredType && item.material.engineeredType !== "solid_sawn" && (
+              <Text className="text-xs text-green-600">
+                Engineered: {item.material.engineeredType}
+              </Text>
+            )}
+          </View>
+        )}
 
         <View className="flex-row items-center mb-2">
           <Text className="text-xs text-gray-500">

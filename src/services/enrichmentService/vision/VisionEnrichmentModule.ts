@@ -14,6 +14,11 @@ import {
   promptForDoorWindowSchedule,
   promptForCalloutNote,
   promptForPlanTile,
+  promptForJoistSchedule,
+  promptForRafterSchedule,
+  promptForBeamSchedule,
+  promptForFramingPlan,
+  promptForConnectorSchedule,
 } from "./buildUserPrompt";
 import {
   VisionTask,
@@ -125,6 +130,15 @@ export class VisionEnrichmentModule implements EnrichmentModule {
       }
       if (item.context.scope.toLowerCase().includes("door") || item.context.scope.toLowerCase().includes("window")) {
         group.schedules.add("door_window");
+      }
+      if (item.context.scope.toLowerCase().includes("joist")) {
+        group.schedules.add("joist");
+      }
+      if (item.context.scope.toLowerCase().includes("rafter")) {
+        group.schedules.add("rafter");
+      }
+      if (item.context.scope.toLowerCase().includes("connector") || item.context.scope.toLowerCase().includes("hanger")) {
+        group.schedules.add("connector");
       }
     }
 
@@ -238,13 +252,13 @@ export class VisionEnrichmentModule implements EnrichmentModule {
       return {
         task,
         result,
-        confidence: result.confidence || 0.5,
+        confidence: (result as any).confidence || 0.5,
         conflicts: [],
         evidence: {
           documentId: task.sheetId,
           pageNumber: 1,
           coordinates: [task.cropArea.x, task.cropArea.y, task.cropArea.width, task.cropArea.height],
-          description: `Vision analysis: ${task.type} with ${Math.round((result.confidence || 0.5) * 100)}% confidence`,
+          description: `Vision analysis: ${task.type} with ${Math.round(((result as any).confidence || 0.5) * 100)}% confidence`,
         },
       };
 
@@ -274,6 +288,14 @@ export class VisionEnrichmentModule implements EnrichmentModule {
           return promptForHeaderSchedule(task.sheetId);
         } else if (task.taskSpecific.schedule?.scheduleType === 'door_window') {
           return promptForDoorWindowSchedule(task.sheetId);
+        } else if (task.taskSpecific.schedule?.scheduleType === 'joist') {
+          return promptForJoistSchedule(task.sheetId);
+        } else if (task.taskSpecific.schedule?.scheduleType === 'rafter') {
+          return promptForRafterSchedule(task.sheetId);
+        } else if (task.taskSpecific.schedule?.scheduleType === 'beam') {
+          return promptForBeamSchedule(task.sheetId);
+        } else if (task.taskSpecific.schedule?.scheduleType === 'connector') {
+          return promptForConnectorSchedule(task.sheetId);
         }
         return promptForHeaderSchedule(task.sheetId); // Default fallback
       case 'CALLOUT':
@@ -319,13 +341,25 @@ export class VisionEnrichmentModule implements EnrichmentModule {
     
     switch (result.task.type) {
       case 'LEGEND':
-        return scope.includes("wall") && item.context.wallType;
+        return scope.includes("wall") && Boolean(item.context.wallType);
       case 'SCHEDULE':
         if (result.task.taskSpecific.schedule?.scheduleType === 'header') {
           return scope.includes("header") || scope.includes("beam");
         }
         if (result.task.taskSpecific.schedule?.scheduleType === 'door_window') {
           return scope.includes("door") || scope.includes("window");
+        }
+        if (result.task.taskSpecific.schedule?.scheduleType === 'joist') {
+          return scope.includes("joist");
+        }
+        if (result.task.taskSpecific.schedule?.scheduleType === 'rafter') {
+          return scope.includes("rafter");
+        }
+        if (result.task.taskSpecific.schedule?.scheduleType === 'beam') {
+          return scope.includes("beam") || scope.includes("header");
+        }
+        if (result.task.taskSpecific.schedule?.scheduleType === 'connector') {
+          return scope.includes("connector") || scope.includes("hanger");
         }
         return false;
       case 'CALLOUT':
