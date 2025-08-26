@@ -13,6 +13,7 @@ import {
   FramingMember,
 } from "../types/construction";
 import { drawingUnderstandingService } from "./drawingUnderstandingService";
+import { VisionEnrichmentModule } from "./enrichmentService/vision";
 
 export interface EnrichmentModule {
   name: string;
@@ -42,6 +43,8 @@ export class EnrichmentService {
       new HangerAndBlockingEnricherModule(),
       new SheathingFastenerEnricherModule(),
       new ConnectorScheduleMergerModule(),
+      // Vision-based enrichment
+      new VisionEnrichmentModule(),
       // Drawing understanding modules
       new DrawingPageClassifierModule(),
       new GeometryExtractionModule(),
@@ -1139,6 +1142,25 @@ class BaselineReconciliationModule implements EnrichmentModule {
       confidenceAdjustment: 0,
     };
 
+    // NEW: Check for vision analysis conflicts
+    const visionEvidence = item.evidenceRefs.filter(ref => 
+      ref.description.includes("Vision analysis")
+    );
+
+    if (visionEvidence.length > 0) {
+      // Compare vision results with baseline analysis
+      const visionConflicts = this.checkVisionConflicts(item, visionEvidence);
+      if (visionConflicts.length > 0) {
+        result.hasConflict = true;
+        result.message = `Vision analysis conflicts: ${visionConflicts.join(", ")}`;
+        result.confidenceAdjustment = -0.1;
+      } else {
+        result.hasEnhancement = true;
+        result.message = "Vision analysis confirms baseline measurements";
+        result.confidenceAdjustment = 0.15; // Higher boost for vision confirmation
+      }
+    }
+
     // Find relevant geometric entities
     const relevantEntities: GeoEntity[] = [];
     analyses.forEach(analysis => {
@@ -1211,6 +1233,23 @@ class BaselineReconciliationModule implements EnrichmentModule {
     if (entity.sourceSheet.toLowerCase().includes(sheetRef)) return true;
 
     return false;
+  }
+
+  private checkVisionConflicts(item: TakeoffLineItem, visionEvidence: EvidenceReference[]): string[] {
+    const conflicts: string[] = [];
+
+    // Check for conflicts between vision analysis and baseline data
+    for (const evidence of visionEvidence) {
+      if (evidence.description.includes("conflicts")) {
+        // Extract conflict information from evidence description
+        const conflictMatch = evidence.description.match(/conflicts: (.+)/);
+        if (conflictMatch) {
+          conflicts.push(conflictMatch[1]);
+        }
+      }
+    }
+
+    return conflicts;
   }
 }
 

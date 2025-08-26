@@ -126,10 +126,26 @@ export default function LineItemCard({
               })
             ) : (
               <Text className="text-sm text-gray-500">No evidence references</Text>
-            )}
-          </View>
+                          )}
+            </View>
 
-          {/* Enrichment Results */}
+            {/* Vision Analysis Evidence */}
+            {item.evidenceRefs.filter(ref => ref.description.includes("Vision analysis")).map((ref, idx) => (
+              <View key={`vision-${idx}`} className="mb-2 bg-blue-50 p-2 rounded">
+                <Text className="text-xs font-medium text-blue-700 mb-1">Vision Analysis</Text>
+                <Text className="text-xs text-blue-600">{ref.description}</Text>
+                {onOpenEvidence && (
+                  <Pressable
+                    onPress={() => onOpenEvidence(ref.documentId, ref.pageNumber)}
+                    className="mt-1 self-start"
+                  >
+                    <Text className="text-xs text-blue-600 underline">View Source</Text>
+                  </Pressable>
+                )}
+              </View>
+            ))}
+
+            {/* Enrichment Results */}
           {item.enrichmentData && (
             <View className="mb-3">
               <Text className="text-sm font-semibold text-gray-900 mb-2">Enrichment Results</Text>

@@ -41,6 +41,8 @@ export default function SettingsScreen() {
   // Analysis settings
   const enableDrawingAnalysis = useSettingsStore((s) => s.enableDrawingAnalysis);
   const setEnableDrawingAnalysis = useSettingsStore((s) => s.setEnableDrawingAnalysis);
+  const enableVisionAnalysis = useSettingsStore((s) => s.enableVisionAnalysis);
+  const setEnableVisionAnalysis = useSettingsStore((s) => s.setEnableVisionAnalysis);
   
   // Pricing preferences state
   const [city, setCity] = useState(preferences.defaultLocation.city);
@@ -294,6 +296,13 @@ export default function SettingsScreen() {
               description="Use AI to extract geometry from plans and reconcile quantities"
               value={enableDrawingAnalysis}
               onValueChange={setEnableDrawingAnalysis}
+            />
+            
+            <SwitchRow
+              title="Enable Vision Analysis"
+              description="Use AI vision to analyze schedules, legends, and callouts"
+              value={enableVisionAnalysis}
+              onValueChange={setEnableVisionAnalysis}
             />
           </View>
         </View>
