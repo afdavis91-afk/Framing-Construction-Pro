@@ -10,10 +10,12 @@ import {
   Modal,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
-import { useConstructionStore } from "../state/constructionStore";
-import { useDualPricingStore } from "../state/dualPricingStore";
-import { getRegionFromState, getCostIndex } from "../pricing/catalog";
+ import { Ionicons } from "@expo/vector-icons";
+ import { useConstructionStore } from "../state/constructionStore";
+ import { useDualPricingStore } from "../state/dualPricingStore";
+ import { useSettingsStore } from "../state/settingsStore";
+ import { getRegionFromState, getCostIndex } from "../pricing/catalog";
+
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
@@ -35,6 +37,10 @@ export default function SettingsScreen() {
   
   const [autoProcess, setAutoProcess] = useState(false);
   const [highConfidenceOnly, setHighConfidenceOnly] = useState(true);
+
+  // Analysis settings
+  const enableDrawingAnalysis = useSettingsStore((s) => s.enableDrawingAnalysis);
+  const setEnableDrawingAnalysis = useSettingsStore((s) => s.setEnableDrawingAnalysis);
   
   // Pricing preferences state
   const [city, setCity] = useState(preferences.defaultLocation.city);
@@ -269,6 +275,25 @@ export default function SettingsScreen() {
               value={fastenerWaste}
               onChangeText={setFastenerWaste}
               unit="%"
+            />
+          </View>
+        </View>
+
+        {/* Analysis */}
+        <View className="bg-white mx-4 mt-4 rounded-lg border border-gray-200">
+          <View className="p-4 border-b border-gray-100">
+            <Text className="text-lg font-semibold text-gray-900">Drawing Analysis</Text>
+            <Text className="text-sm text-gray-500 mt-1">
+              Vision-based understanding of drawings to enhance quantities
+            </Text>
+          </View>
+
+          <View className="p-4">
+            <SwitchRow
+              title="Enable Drawing Understanding"
+              description="Use AI to extract geometry from plans and reconcile quantities"
+              value={enableDrawingAnalysis}
+              onValueChange={setEnableDrawingAnalysis}
             />
           </View>
         </View>

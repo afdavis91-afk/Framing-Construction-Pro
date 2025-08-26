@@ -6,7 +6,13 @@ import {
   ScheduleCandidate,
   CalloutResolution,
   TakeoffFlag,
+  DrawingAnalysis,
+  GeoEntity,
+  WallPolyline,
+  Opening,
+  FramingMember,
 } from "../types/construction";
+import { drawingUnderstandingService } from "./drawingUnderstandingService";
 
 export interface EnrichmentModule {
   name: string;
@@ -36,6 +42,10 @@ export class EnrichmentService {
       new HangerAndBlockingEnricherModule(),
       new SheathingFastenerEnricherModule(),
       new ConnectorScheduleMergerModule(),
+      // Drawing understanding modules
+      new DrawingPageClassifierModule(),
+      new GeometryExtractionModule(),
+      new BaselineReconciliationModule(),
     ];
   }
 
@@ -50,15 +60,32 @@ export class EnrichmentService {
 
     onProgress?.(5);
 
-    for (let i = 0; i < this.modules.length; i++) {
-      const module = this.modules[i];
-      const moduleProgress = (i / this.modules.length) * 80 + 10;
+    // Respect settings toggle for drawing analysis modules
+    let effectiveModules = this.modules;
+    try {
+      const { useSettingsStore } = await import("../state/settingsStore");
+      const enableDrawing = useSettingsStore.getState().enableDrawingAnalysis;
+      if (!enableDrawing) {
+        effectiveModules = this.modules.filter(
+          (m) => !["DrawingPageClassifier", "GeometryExtraction", "BaselineReconciliation"].includes(m.name)
+        );
+      }
+    } catch (e) {
+      // If settings store fails to load, run all modules as a safe default
+      effectiveModules = this.modules;
+    }
+
+    const totalModules = Math.max(1, effectiveModules.length);
+
+    for (let i = 0; i < effectiveModules.length; i++) {
+      const module = effectiveModules[i];
+      const moduleProgress = (i / totalModules) * 80 + 10;
       
       try {
         const result = await module.process(
           enrichedItems,
           context,
-          (progress) => onProgress?.(moduleProgress + (progress * 0.8) / this.modules.length)
+          (progress) => onProgress?.(moduleProgress + (progress * 0.8) / totalModules)
         );
         
         enrichedItems = result.enrichedLineItems;
@@ -93,7 +120,7 @@ export class EnrichmentService {
     return {
       enrichedLineItems: finalItems,
       flags: allFlags,
-      confidence: totalConfidenceBoost / this.modules.length,
+      confidence: totalConfidenceBoost / totalModules,
     };
   }
 
@@ -751,6 +778,440 @@ function estimateFastenersPerSheet(spacing: { edge: number; field: number }): nu
 function calcBlocking(joistLength?: number, blockingSpacing?: number): number | undefined {
   if (!joistLength || !blockingSpacing || blockingSpacing <= 0) return undefined;
   return Math.max(0, Math.ceil(joistLength / blockingSpacing) - 1);
+}
+
+// Drawing Understanding Modules
+
+// Classify pages and extract drawing metadata
+class DrawingPageClassifierModule implements EnrichmentModule {
+  name = "DrawingPageClassifier";
+  
+  async process(
+    lineItems: TakeoffLineItem[],
+    context: EnrichmentContext,
+    onProgress?: (progress: number) => void
+  ): Promise<EnrichmentResult> {
+    const enriched = [...lineItems];
+    const flags: TakeoffFlag[] = [];
+    let analyzed = 0;
+
+    onProgress?.(10);
+
+    // Find architectural and structural documents for drawing analysis
+    const drawingDocs = context.projectDocuments.filter(
+      doc => doc.type === "architectural" || doc.type === "structural"
+    );
+
+    if (drawingDocs.length === 0) {
+      return {
+        enrichedLineItems: enriched,
+        flags: [{
+          type: "MISSING_INFO",
+          message: "No architectural or structural drawings found for analysis",
+          severity: "medium",
+          sheets: [],
+          resolved: false,
+        }],
+        confidence: 0,
+      };
+    }
+
+    onProgress?.(50);
+
+    // Analyze each drawing document
+    for (let i = 0; i < drawingDocs.length; i++) {
+      const doc = drawingDocs[i];
+      try {
+        const analysis = await drawingUnderstandingService.analyzeDocument(
+          doc,
+          context,
+          (progress) => onProgress?.(50 + (i / drawingDocs.length) * 40 * (progress / 100))
+        );
+
+        // Store analysis in evidence store for other modules
+        const cacheKey = `drawing_analysis_${doc.id}`;
+        this.storeDrawingAnalysis(cacheKey, analysis);
+        analyzed++;
+
+        // Add flags from drawing analysis
+        analysis.flags.forEach(flag => {
+          flags.push({
+            type: "ASSUMPTION",
+            message: `Drawing analysis: ${flag.message}`,
+            severity: flag.severity,
+            sheets: [doc.name],
+            resolved: flag.resolved,
+          });
+        });
+
+      } catch (error) {
+        flags.push({
+          type: "ASSUMPTION",
+          message: `Failed to analyze drawing ${doc.name}: ${error instanceof Error ? error.message : "Unknown error"}`,
+          severity: "medium",
+          sheets: [doc.name],
+          resolved: false,
+        });
+      }
+    }
+
+    onProgress?.(100);
+
+    return {
+      enrichedLineItems: enriched,
+      flags,
+      confidence: analyzed / drawingDocs.length,
+    };
+  }
+
+  private storeDrawingAnalysis(key: string, analysis: DrawingAnalysis): void {
+    // Store in a way that other modules can access
+    (globalThis as any).__drawingAnalysisCache = (globalThis as any).__drawingAnalysisCache || new Map();
+    (globalThis as any).__drawingAnalysisCache.set(key, analysis);
+  }
+}
+
+// Extract geometric entities and link to line items
+class GeometryExtractionModule implements EnrichmentModule {
+  name = "GeometryExtraction";
+
+  async process(
+    lineItems: TakeoffLineItem[],
+    context: EnrichmentContext,
+    onProgress?: (progress: number) => void
+  ): Promise<EnrichmentResult> {
+    const enriched = [...lineItems];
+    const flags: TakeoffFlag[] = [];
+    let enhanced = 0;
+
+    onProgress?.(10);
+
+    // Get drawing analyses from previous module
+    const drawingAnalyses = this.getStoredDrawingAnalyses(context.projectDocuments);
+    
+    if (drawingAnalyses.length === 0) {
+      return {
+        enrichedLineItems: enriched,
+        flags: [{
+          type: "MISSING_INFO",
+          message: "No drawing geometry available for enhancement",
+          severity: "low",
+          sheets: [],
+          resolved: false,
+        }],
+        confidence: 0,
+      };
+    }
+
+    onProgress?.(30);
+
+    // Extract all geometric entities
+    const allEntities: GeoEntity[] = [];
+    drawingAnalyses.forEach(analysis => {
+      analysis.pages.forEach(page => {
+        allEntities.push(...page.entities);
+      });
+    });
+
+    onProgress?.(50);
+
+    // Link entities to line items
+    for (let i = 0; i < lineItems.length; i++) {
+      const item = lineItems[i];
+      const matchedEntities = this.findMatchingEntities(item, allEntities);
+      
+      if (matchedEntities.length > 0) {
+        const idx = enriched.findIndex(e => e.itemId === item.itemId);
+        if (idx !== -1) {
+          enriched[idx] = {
+            ...enriched[idx],
+            enrichmentData: {
+              ...enriched[idx].enrichmentData,
+              enrichmentFlags: [
+                ...((enriched[idx].enrichmentData?.enrichmentFlags) || []),
+                {
+                  type: "EVIDENCE_ENHANCED",
+                  message: `Linked to ${matchedEntities.length} geometric entities from drawings`,
+                  severity: "low",
+                  sheets: [],
+                  moduleSource: this.name,
+                  resolved: true,
+                },
+              ],
+              specCandidates: enriched[idx].enrichmentData?.specCandidates || [],
+              scheduleCandidates: enriched[idx].enrichmentData?.scheduleCandidates || [],
+              calloutResolutions: enriched[idx].enrichmentData?.calloutResolutions || [],
+              confidenceBoost: (enriched[idx].enrichmentData?.confidenceBoost || 0) + 0.15,
+            },
+            // Store geometric evidence
+            evidenceRefs: [
+              ...enriched[idx].evidenceRefs,
+              ...matchedEntities.map(entity => ({
+                documentId: entity.sourceSheet,
+                pageNumber: 1, // TODO: Get actual page number
+                coordinates: [entity.evidenceBox.x, entity.evidenceBox.y, entity.evidenceBox.width, entity.evidenceBox.height] as [number, number, number, number],
+                description: `${entity.type} entity with confidence ${entity.confidence.toFixed(2)}`,
+              })),
+            ],
+          };
+          enhanced++;
+        }
+      }
+      
+      onProgress?.(50 + ((i + 1) / lineItems.length) * 40);
+    }
+
+    if (enhanced > 0) {
+      flags.push({
+        type: "ASSUMPTION",
+        message: `Enhanced ${enhanced} items with geometric evidence from drawings`,
+        severity: "low",
+        sheets: [],
+        resolved: true,
+      });
+    }
+
+    onProgress?.(100);
+
+    return {
+      enrichedLineItems: enriched,
+      flags,
+      confidence: enhanced / Math.max(1, lineItems.length),
+    };
+  }
+
+  private getStoredDrawingAnalyses(documents: ProjectDocument[]): DrawingAnalysis[] {
+    const cache = (globalThis as any).__drawingAnalysisCache as Map<string, DrawingAnalysis>;
+    if (!cache) return [];
+
+    const analyses: DrawingAnalysis[] = [];
+    documents.forEach(doc => {
+      const key = `drawing_analysis_${doc.id}`;
+      const analysis = cache.get(key);
+      if (analysis) analyses.push(analysis);
+    });
+
+    return analyses;
+  }
+
+  private findMatchingEntities(item: TakeoffLineItem, entities: GeoEntity[]): GeoEntity[] {
+    const matches: GeoEntity[] = [];
+    const scope = item.context.scope.toLowerCase();
+    const sheetRef = item.context.sheetRef.toLowerCase();
+
+    entities.forEach(entity => {
+      let score = 0;
+
+      // Match by entity type to item scope
+      if (entity.type === "wall" && (scope.includes("wall") || scope.includes("stud"))) {
+        score += 0.8;
+      } else if (entity.type === "opening" && (scope.includes("door") || scope.includes("window"))) {
+        score += 0.8;
+      } else if (entity.type === "framing_member" && (scope.includes("joist") || scope.includes("rafter"))) {
+        score += 0.8;
+      }
+
+      // Match by sheet reference
+      if (entity.sourceSheet.toLowerCase().includes(sheetRef) || sheetRef.includes(entity.sourceSheet.toLowerCase())) {
+        score += 0.3;
+      }
+
+      // Match by material properties
+      if (entity.type === "wall" && item.material.size?.includes("2x")) {
+        score += 0.2;
+      }
+
+      if (score > 0.5) {
+        matches.push(entity);
+      }
+    });
+
+    return matches.sort((a, b) => b.confidence - a.confidence);
+  }
+}
+
+// Reconcile drawing geometry with baseline text analysis
+class BaselineReconciliationModule implements EnrichmentModule {
+  name = "BaselineReconciliation";
+
+  async process(
+    lineItems: TakeoffLineItem[],
+    context: EnrichmentContext,
+    onProgress?: (progress: number) => void
+  ): Promise<EnrichmentResult> {
+    const enriched = [...lineItems];
+    const flags: TakeoffFlag[] = [];
+    let reconciled = 0;
+
+    onProgress?.(20);
+
+    // Get drawing analyses
+    const drawingAnalyses = this.getStoredDrawingAnalyses(context.projectDocuments);
+    
+    if (drawingAnalyses.length === 0) {
+      return {
+        enrichedLineItems: enriched,
+        flags: [],
+        confidence: 0,
+      };
+    }
+
+    onProgress?.(40);
+
+    // Reconcile quantities with geometric measurements
+    for (let i = 0; i < lineItems.length; i++) {
+      const item = lineItems[i];
+      const reconciliation = this.reconcileItemWithGeometry(item, drawingAnalyses);
+      
+      if (reconciliation.hasConflict || reconciliation.hasEnhancement) {
+        const idx = enriched.findIndex(e => e.itemId === item.itemId);
+        if (idx !== -1) {
+          enriched[idx] = {
+            ...enriched[idx],
+            assumptions: [
+              ...enriched[idx].assumptions,
+              ...reconciliation.assumptions,
+            ],
+            enrichmentData: {
+              ...enriched[idx].enrichmentData,
+              enrichmentFlags: [
+                ...((enriched[idx].enrichmentData?.enrichmentFlags) || []),
+                {
+                  type: reconciliation.hasConflict ? "CONFIDENCE_IMPROVED" : "EVIDENCE_ENHANCED",
+                  message: reconciliation.message,
+                  severity: reconciliation.hasConflict ? "medium" : "low",
+                  sheets: [],
+                  moduleSource: this.name,
+                  resolved: !reconciliation.hasConflict,
+                },
+              ],
+              specCandidates: enriched[idx].enrichmentData?.specCandidates || [],
+              scheduleCandidates: enriched[idx].enrichmentData?.scheduleCandidates || [],
+              calloutResolutions: enriched[idx].enrichmentData?.calloutResolutions || [],
+              confidenceBoost: (enriched[idx].enrichmentData?.confidenceBoost || 0) + reconciliation.confidenceAdjustment,
+            },
+          };
+          reconciled++;
+        }
+      }
+      
+      onProgress?.(40 + ((i + 1) / lineItems.length) * 50);
+    }
+
+    onProgress?.(100);
+
+    return {
+      enrichedLineItems: enriched,
+      flags,
+      confidence: reconciled / Math.max(1, lineItems.length),
+    };
+  }
+
+  private getStoredDrawingAnalyses(documents: ProjectDocument[]): DrawingAnalysis[] {
+    const cache = (globalThis as any).__drawingAnalysisCache as Map<string, DrawingAnalysis>;
+    if (!cache) return [];
+
+    const analyses: DrawingAnalysis[] = [];
+    documents.forEach(doc => {
+      const key = `drawing_analysis_${doc.id}`;
+      const analysis = cache.get(key);
+      if (analysis) analyses.push(analysis);
+    });
+
+    return analyses;
+  }
+
+  private reconcileItemWithGeometry(
+    item: TakeoffLineItem,
+    analyses: DrawingAnalysis[]
+  ): {
+    hasConflict: boolean;
+    hasEnhancement: boolean;
+    message: string;
+    assumptions: string[];
+    confidenceAdjustment: number;
+  } {
+    const result = {
+      hasConflict: false,
+      hasEnhancement: false,
+      message: "",
+      assumptions: [] as string[],
+      confidenceAdjustment: 0,
+    };
+
+    // Find relevant geometric entities
+    const relevantEntities: GeoEntity[] = [];
+    analyses.forEach(analysis => {
+      analysis.pages.forEach(page => {
+        page.entities.forEach(entity => {
+          if (this.isEntityRelevantToItem(entity, item)) {
+            relevantEntities.push(entity);
+          }
+        });
+      });
+    });
+
+    if (relevantEntities.length === 0) {
+      return result;
+    }
+
+    // Reconcile wall quantities
+    if (item.context.scope.toLowerCase().includes("wall")) {
+      const wallEntities = relevantEntities.filter(e => e.type === "wall") as WallPolyline[];
+      if (wallEntities.length > 0) {
+        const geometricLength = wallEntities.reduce((sum, wall) => sum + (wall.properties.length || 0), 0);
+        const textQuantity = item.qty;
+        
+        if (item.uom === "LF" && Math.abs(geometricLength - textQuantity) > textQuantity * 0.1) {
+          result.hasConflict = true;
+          result.message = `Quantity mismatch: text analysis ${textQuantity} LF vs drawing measurement ${geometricLength.toFixed(1)} LF`;
+          result.assumptions.push(`Drawing measurement: ${geometricLength.toFixed(1)} LF`);
+          result.confidenceAdjustment = -0.1;
+        } else {
+          result.hasEnhancement = true;
+          result.message = `Quantity confirmed by drawing measurement: ${geometricLength.toFixed(1)} LF`;
+          result.confidenceAdjustment = 0.1;
+        }
+      }
+    }
+
+    // Reconcile opening quantities
+    if (item.context.scope.toLowerCase().includes("door") || item.context.scope.toLowerCase().includes("window")) {
+      const openingEntities = relevantEntities.filter(e => e.type === "opening") as Opening[];
+      if (openingEntities.length > 0) {
+        const geometricCount = openingEntities.length;
+        const textQuantity = item.qty;
+        
+        if (item.uom === "EA" && Math.abs(geometricCount - textQuantity) > 0) {
+          result.hasConflict = true;
+          result.message = `Count mismatch: text analysis ${textQuantity} EA vs drawing count ${geometricCount} EA`;
+          result.assumptions.push(`Drawing count: ${geometricCount} EA`);
+          result.confidenceAdjustment = -0.05;
+        } else {
+          result.hasEnhancement = true;
+          result.message = `Count confirmed by drawing: ${geometricCount} EA`;
+          result.confidenceAdjustment = 0.05;
+        }
+      }
+    }
+
+    return result;
+  }
+
+  private isEntityRelevantToItem(entity: GeoEntity, item: TakeoffLineItem): boolean {
+    const scope = item.context.scope.toLowerCase();
+    const sheetRef = item.context.sheetRef.toLowerCase();
+
+    // Match by type
+    if (entity.type === "wall" && scope.includes("wall")) return true;
+    if (entity.type === "opening" && (scope.includes("door") || scope.includes("window"))) return true;
+    if (entity.type === "framing_member" && (scope.includes("joist") || scope.includes("rafter"))) return true;
+
+    // Match by sheet reference
+    if (entity.sourceSheet.toLowerCase().includes(sheetRef)) return true;
+
+    return false;
+  }
 }
 
 export const enrichmentService = new EnrichmentService();

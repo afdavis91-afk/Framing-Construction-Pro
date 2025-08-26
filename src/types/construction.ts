@@ -343,3 +343,190 @@ export interface SheathingSystem {
   moistureResistant?: boolean;
   tongueAndGroove?: boolean;
 }
+
+// Drawing Understanding Types
+export interface DrawingPage {
+  id: string;
+  documentId: string;
+  pageNumber: number;
+  sheetId?: string;
+  title?: string;
+  discipline: DrawingDiscipline;
+  revision?: string;
+  scale?: DrawingScale;
+  northArrow?: NorthArrow;
+  classification: PageClassification;
+  tiles: PageTile[];
+  entities: GeoEntity[];
+  confidence: number;
+  processedAt: Date;
+}
+
+export type DrawingDiscipline = 'architectural' | 'structural' | 'mechanical' | 'electrical' | 'plumbing' | 'civil' | 'unknown';
+
+export type PageClassification = 'plan' | 'elevation' | 'section' | 'detail' | 'schedule' | 'title' | 'unknown';
+
+export interface PageTile {
+  id: string;
+  bounds: BoundingBox;
+  imageData: string; // base64 encoded image
+  overlaps: string[]; // IDs of overlapping tiles
+}
+
+export interface DrawingScale {
+  ratio: number; // pixels per inch/foot
+  units: 'inches' | 'feet';
+  textRepresentation: string; // e.g., "1/4\" = 1'-0\""
+  confidence: number;
+  evidenceBox: BoundingBox;
+}
+
+export interface NorthArrow {
+  center: Point;
+  rotation: number; // degrees from east
+  confidence: number;
+  evidenceBox: BoundingBox;
+}
+
+export interface BoundingBox {
+  x: number; // normalized [0,1]
+  y: number; // normalized [0,1]
+  width: number; // normalized [0,1]
+  height: number; // normalized [0,1]
+}
+
+export interface Point {
+  x: number; // normalized [0,1]
+  y: number; // normalized [0,1]
+}
+
+export interface GeoEntity {
+  id: string;
+  type: EntityType;
+  confidence: number;
+  evidenceBox: BoundingBox;
+  sourceSheet: string;
+  properties: Record<string, any>;
+}
+
+export type EntityType = 'wall' | 'opening' | 'grid' | 'dimension' | 'framing_member' | 'symbol' | 'room' | 'text_label';
+
+export interface WallPolyline extends GeoEntity {
+  type: 'wall';
+  points: Point[];
+  wallType?: string;
+  thickness?: number;
+  height?: number;
+  properties: {
+    centerline: boolean;
+    exterior: boolean;
+    length: number; // in drawing units
+    connectedWalls: string[]; // IDs of connected walls
+  };
+}
+
+export interface Opening extends GeoEntity {
+  type: 'opening';
+  openingType: 'door' | 'window' | 'opening';
+  center: Point;
+  width: number; // in drawing units
+  height: number; // in drawing units
+  properties: {
+    mark?: string;
+    scheduleRef?: string;
+    swing?: 'left' | 'right' | 'double' | 'sliding';
+    rough_opening?: {
+      width: number;
+      height: number;
+    };
+  };
+}
+
+export interface GridLine extends GeoEntity {
+  type: 'grid';
+  gridType: 'column' | 'row';
+  label: string; // e.g., "A", "1"
+  line: {
+    start: Point;
+    end: Point;
+  };
+  properties: {
+    spacing?: number;
+    gridSystem?: string;
+  };
+}
+
+export interface Dimension extends GeoEntity {
+  type: 'dimension';
+  value: number; // in drawing units
+  units: string;
+  line: {
+    start: Point;
+    end: Point;
+  };
+  textLocation: Point;
+  properties: {
+    dimensionType: 'linear' | 'angular' | 'radial';
+    precision: number;
+  };
+}
+
+export interface FramingMember extends GeoEntity {
+  type: 'framing_member';
+  memberType: 'joist' | 'rafter' | 'beam' | 'column' | 'brace';
+  centerline: Point[];
+  size?: string;
+  spacing?: number;
+  properties: {
+    span?: number;
+    direction?: number; // degrees
+    material?: string;
+    grade?: string;
+    systemId?: string; // links to JoistSystem/RoofFraming
+  };
+}
+
+export interface SymbolRef extends GeoEntity {
+  type: 'symbol';
+  symbolType: string;
+  center: Point;
+  rotation?: number;
+  scale?: number;
+  properties: {
+    mark?: string;
+    description?: string;
+    scheduleRef?: string;
+    symbolLibrary?: string;
+  };
+}
+
+export interface DrawingAnalysis {
+  documentId: string;
+  pages: DrawingPage[];
+  globalEntities: GeoEntity[]; // entities that span multiple pages
+  confidence: number;
+  flags: DrawingFlag[];
+  processedAt: Date;
+  processingTime: number; // milliseconds
+}
+
+export interface DrawingFlag {
+  type: DrawingFlagType;
+  message: string;
+  severity: 'low' | 'medium' | 'high' | 'critical';
+  pageNumber?: number;
+  entityId?: string;
+  evidenceBox?: BoundingBox;
+  resolved: boolean;
+}
+
+export type DrawingFlagType = 
+  | 'SCALE_NOT_FOUND'
+  | 'INCONSISTENT_SCALE'
+  | 'POOR_IMAGE_QUALITY'
+  | 'OVERLAPPING_ENTITIES'
+  | 'DISCONNECTED_WALLS'
+  | 'MISSING_DIMENSIONS'
+  | 'SYMBOL_NOT_RECOGNIZED'
+  | 'GRID_INCONSISTENT'
+  | 'COORDINATE_MISMATCH';
