@@ -1,5 +1,6 @@
 import * as FileSystem from "expo-file-system";
 import { getAnthropicClient } from "../api/anthropic";
+import { RobustJSONParser } from "../utils/jsonParser";
 import {
   TakeoffLineItem,
   TakeoffFlag,
@@ -82,7 +83,7 @@ export class PDFAnalysisService {
 
       const response = await client.messages.create({
         model,
-        max_tokens: 4000,
+        max_tokens: 8000, // Increased from 4000 to handle larger responses
         temperature: 0,
         messages: [
           {
@@ -116,6 +117,18 @@ export class PDFAnalysisService {
       }, "");
 
       onProgress?.(70);
+
+      // Monitor response length and warn if potentially truncated
+      const responseLength = aiText.length;
+      const estimatedTokens = Math.ceil(responseLength / 4); // Rough estimate: 4 chars per token
+      
+      if (estimatedTokens > 7500) {
+        console.warn(`[PDFAnalysisService] Large response detected: ~${estimatedTokens} tokens, may be truncated`);
+      }
+      
+      if (responseLength < 100) {
+        console.warn('[PDFAnalysisService] Suspiciously short response:', aiText);
+      }
 
       // Parse the response robustly
       const baselineResult = this.parseAnalysisResponse(aiText);
@@ -309,11 +322,11 @@ export class PDFAnalysisService {
       `Sheathing: ${wasteRules.sheathingPct}%`,
       `Blocking: ${wasteRules.blockingPct}%`,
       `Fasteners: ${wasteRules.fastenersPct}%`,
-      // Enhanced waste rules for new systems
-      `Joists: ${wasteRules.joistsPct || 5}%`,
-      `Roof Framing: ${wasteRules.roofFramingPct || 5}%`,
-      `Floor/Deck Sheathing: ${wasteRules.floorSheathingPct || wasteRules.sheathingPct}%`,
-      `Roof Sheathing: ${wasteRules.roofSheathingPct || wasteRules.sheathingPct}%`,
+      // Enhanced waste rules for new systems (using optional chaining for safety)
+      `Joists: ${wasteRules.joistsPct ?? 5}%`,
+      `Roof Framing: ${wasteRules.roofFramingPct ?? 5}%`,
+      `Floor/Deck Sheathing: ${wasteRules.floorSheathingPct ?? wasteRules.sheathingPct}%`,
+      `Roof Sheathing: ${wasteRules.roofSheathingPct ?? wasteRules.sheathingPct}%`,
     ].join("\n");
 
     const schema = `{
@@ -570,22 +583,54 @@ export class PDFAnalysisService {
   }
 
   private parseAnalysisResponse(response: string): PDFAnalysisResult {
-    // Try fenced JSON first
-    const fenceMatch = response.match(/```json\s*([\s\S]*?)\s*```/i);
-    let jsonText: string | null = null;
-    if (fenceMatch && fenceMatch[1]) {
-      jsonText = fenceMatch[1].trim();
+    // Use robust JSON parser with repair capabilities
+    const extractionResult = RobustJSONParser.extractJSON(response, {
+      attemptRepair: true,
+      maxRepairAttempts: 3,
+      logErrors: true,
+      fallbackToPartial: true,
+    });
+
+    if (!extractionResult.success) {
+      console.warn('[PDFAnalysisService] JSON extraction failed:', extractionResult.error);
+      console.warn('[PDFAnalysisService] Response preview:', response.substring(0, 1000));
+      
+      return this.safeResultWithFlags(
+        `Failed to extract JSON from AI response: ${extractionResult.error}`,
+        ["All"]
+      );
     }
-    if (!jsonText) {
-      const braceMatch = response.match(/\{[\s\S]*\}/);
-      if (braceMatch) jsonText = braceMatch[0];
+
+    const parsed = extractionResult.data;
+    
+    // Validate the extracted JSON structure
+    const validation = RobustJSONParser.validateJSONStructure(parsed);
+    if (!validation.valid) {
+      console.warn('[PDFAnalysisService] JSON validation failed:', validation.errors);
+      
+      // If we have partial data, try to use it
+      if (extractionResult.partialData) {
+        console.log('[PDFAnalysisService] Using partial data due to validation errors');
+        return this.buildResultFromPartialData(extractionResult.partialData, validation.errors);
+      }
+      
+      return this.safeResultWithFlags(
+        `Invalid JSON structure: ${validation.errors.join(', ')}`,
+        ["All"]
+      );
     }
-    if (!jsonText) {
-      return this.safeResultWithFlags("No JSON found in model response.", ["All"]);
+
+    // Log warnings if any
+    if (validation.warnings.length > 0) {
+      console.warn('[PDFAnalysisService] JSON validation warnings:', validation.warnings);
+    }
+
+    // Log repair information if applicable
+    if (extractionResult.repairAttempted) {
+      console.log('[PDFAnalysisService] JSON was successfully repaired');
     }
 
     try {
-      const parsed = JSON.parse(jsonText);
 
       const lineItems: TakeoffLineItem[] = Array.isArray(parsed.takeoff)
         ? parsed.takeoff.map((item: any) => {
@@ -900,11 +945,72 @@ export class PDFAnalysisService {
         sheathingSystems,
       };
     } catch (e) {
+      console.error('[PDFAnalysisService] Error processing parsed JSON:', e);
       return this.safeResultWithFlags(
-        `Failed to parse JSON from model: ${e instanceof Error ? e.message : "Unknown error"}`,
+        `Failed to process parsed JSON: ${e instanceof Error ? e.message : "Unknown error"}`,
         ["All"],
       );
     }
+  }
+
+  /**
+   * Build result from partial data when full parsing fails
+   */
+  private buildResultFromPartialData(partialData: any, errors: string[]): PDFAnalysisResult {
+    console.log('[PDFAnalysisService] Building result from partial data');
+    
+    const result: PDFAnalysisResult = {
+      lineItems: [],
+      flags: [],
+      confidence: 0.3, // Lower confidence for partial data
+      projectInfo: {
+        name: "Unknown Project",
+        address: "",
+        levels: ["L1"],
+      },
+      wallTypes: [],
+      connectorSchedules: [],
+      fastenerSchedules: [],
+      joistSystems: [],
+      roofFraming: [],
+      sheathingSystems: [],
+    };
+
+    // Extract what we can from partial data
+    if (partialData.takeoff && Array.isArray(partialData.takeoff)) {
+      result.lineItems = partialData.takeoff.slice(0, 10); // Limit to prevent issues
+      console.log(`[PDFAnalysisService] Extracted ${result.lineItems.length} line items from partial data`);
+    }
+
+    if (partialData.project) {
+      result.projectInfo = {
+        name: partialData.project.name || "Unknown Project",
+        address: partialData.project.address || "",
+        levels: Array.isArray(partialData.project.levels) ? partialData.project.levels : ["L1"],
+        buildingCode: partialData.project.buildingCode,
+        seismicCategory: partialData.project.seismicCategory,
+        windCategory: partialData.project.windCategory,
+      };
+    }
+
+    if (partialData.flags && Array.isArray(partialData.flags)) {
+      result.flags = partialData.flags.slice(0, 5); // Limit flags
+    }
+
+    if (typeof partialData.confidence === 'number') {
+      result.confidence = Math.max(0.1, Math.min(0.5, partialData.confidence)); // Cap confidence for partial data
+    }
+
+    // Add flag about partial extraction
+    result.flags.push({
+      type: "MISSING_INFO",
+      message: `Partial data extraction due to JSON parsing issues: ${errors.join(', ')}`,
+      severity: "high",
+      sheets: ["All"],
+      resolved: false,
+    });
+
+    return result;
   }
 
   private safeResultWithFlags(message: string, sheets: string[]): PDFAnalysisResult {
