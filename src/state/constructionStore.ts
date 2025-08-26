@@ -271,7 +271,39 @@ export const useConstructionStore = create<ConstructionState>()(
       },
     }),
     {
-      name: 'construction-storage',
+      name: "construction-storage",
+      version: 2,
+      migrate: async (persistedState: any, fromVersion: number) => {
+        try {
+          if (!persistedState || typeof persistedState !== "object") return persistedState;
+          const state = { ...persistedState };
+          if (Array.isArray(state.projects)) {
+            state.projects = state.projects.map((project: any) => {
+              if (!Array.isArray(project.takeoffs)) return project;
+              const takeoffs = project.takeoffs.map((t: any) => {
+                const upgraded: any = { ...t };
+                if (!Array.isArray(upgraded.lineItems) && Array.isArray(upgraded.takeoff)) {
+                  upgraded.lineItems = upgraded.takeoff;
+                  delete upgraded.takeoff;
+                }
+                if (!upgraded.id) {
+                  upgraded.id = `takeoff_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+                }
+                if (!upgraded.createdAt) upgraded.createdAt = new Date().toISOString();
+                if (!upgraded.updatedAt) upgraded.updatedAt = new Date().toISOString();
+                if (!Array.isArray(upgraded.flags)) upgraded.flags = [];
+                if (!Array.isArray(upgraded.lineItems)) upgraded.lineItems = [];
+                return upgraded;
+              });
+              return { ...project, takeoffs };
+            });
+          }
+          return state;
+        } catch (e) {
+          console.warn("[ConstructionStore] migrate failed, returning original state", e);
+          return persistedState;
+        }
+      },
       storage: createJSONStorage(() => createRobustJSONStorage({
         validateState: validateConstructionState,
         onError: (error, key) => {

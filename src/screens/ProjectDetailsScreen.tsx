@@ -416,7 +416,7 @@ export default function ProjectDetailsScreen() {
                           {`Takeoff ${arr.length - idx}`}
                         </Text>
                         <Text className="text-xs text-gray-500 mt-1">
-                          {new Date(t.updatedAt).toLocaleString()} • {t.lineItems.length} items • {t.flags.length} flags
+                          {(t.updatedAt ? new Date(t.updatedAt) : new Date()).toLocaleString()} • {(Array.isArray((t as any).lineItems) ? (t as any).lineItems.length : Array.isArray((t as any).takeoff) ? (t as any).takeoff.length : 0)} items • {(Array.isArray((t as any).flags) ? (t as any).flags.length : 0)} flags
                         </Text>
                       </View>
                       <View className="flex-row items-center">

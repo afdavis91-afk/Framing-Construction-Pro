@@ -50,6 +50,12 @@ export default function TakeoffResultsScreen() {
   
   const project = projects.find(p => p.id === projectId);
   const takeoff = project?.takeoffs.find(t => t.id === takeoffId);
+  const items = Array.isArray(takeoff?.lineItems)
+    ? takeoff!.lineItems
+    : Array.isArray((takeoff as any)?.takeoff)
+    ? ((takeoff as any).takeoff as any[])
+    : [];
+  const flagsSafe = Array.isArray(takeoff?.flags) ? takeoff!.flags : [];
 
   // Guard to avoid double-loads in StrictMode / repeated renders
   const hasLoadedRef = React.useRef<{[id: string]: boolean}>({});
@@ -118,17 +124,17 @@ export default function TakeoffResultsScreen() {
       <View className="bg-white p-4 border-b border-gray-200">
         <Text className="text-lg font-semibold text-gray-900 mb-2">Takeoff Results</Text>
         <View className="flex-row items-center">
-          <Text className="text-sm text-gray-500">{takeoff.lineItems.length} line items</Text>
+          <Text className="text-sm text-gray-500">{items.length} line items</Text>
           <Text className="text-sm text-gray-400 mx-2">•</Text>
           <Text className="text-sm text-gray-500">{Math.round(takeoff.confidence * 100)}% confidence</Text>
         </View>
       </View>
 
       {/* Flags Section */}
-      {takeoff.flags.length > 0 && (
+      {flagsSafe.length > 0 && (
         <View className="p-4">
           <Text className="text-lg font-semibold text-gray-900 mb-3">Flags & Issues</Text>
-          {takeoff.flags.map((flag, index) => (
+           {flagsSafe.map((flag, index) => (
             <View 
               key={index}
               className={`p-3 rounded-lg mb-2 border ${
@@ -321,7 +327,7 @@ export default function TakeoffResultsScreen() {
   return (
     <SafeAreaView className="flex-1 bg-gray-50">
       <FlatList
-        data={takeoff.lineItems}
+        data={items}
         keyExtractor={(it, idx) => `${it.itemId}-${idx}`}
         initialNumToRender={10}
         windowSize={7}
