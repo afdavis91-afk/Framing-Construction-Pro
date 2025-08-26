@@ -364,7 +364,7 @@ export interface DrawingPage {
 
 export type DrawingDiscipline = 'architectural' | 'structural' | 'mechanical' | 'electrical' | 'plumbing' | 'civil' | 'unknown';
 
-export type PageClassification = 'plan' | 'elevation' | 'section' | 'detail' | 'schedule' | 'title' | 'unknown';
+export type PageClassification = 'plan' | 'elevation' | 'section' | 'detail' | 'schedule' | 'title' | 'legend' | 'unknown';
 
 export interface PageTile {
   id: string;
@@ -407,6 +407,19 @@ export interface GeoEntity {
   evidenceBox: BoundingBox;
   sourceSheet: string;
   properties: Record<string, any>;
+  location?: {
+    level?: string;
+    area?: string;
+    coordinates?: [number, number];
+    sheetRef?: string;
+    detailRef?: string;
+  };
+  assumptions?: string[];
+  evidence?: {
+    source?: string;
+    confidence?: number;
+    notes?: string;
+  };
 }
 
 export type EntityType = 'wall' | 'opening' | 'grid' | 'dimension' | 'framing_member' | 'symbol' | 'room' | 'text_label';
@@ -529,4 +542,8 @@ export type DrawingFlagType =
   | 'MISSING_DIMENSIONS'
   | 'SYMBOL_NOT_RECOGNIZED'
   | 'GRID_INCONSISTENT'
-  | 'COORDINATE_MISMATCH';
+  | 'COORDINATE_MISMATCH'
+  | 'INCONSISTENT_MATERIAL_SPEC'
+  | 'MISSING_WALL_TYPE'
+  | 'MISSING_HEADER_SPEC'
+  | 'MISSING_LOAD_RATING';
