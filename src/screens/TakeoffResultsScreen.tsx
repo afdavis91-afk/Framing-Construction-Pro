@@ -117,10 +117,12 @@ export default function TakeoffResultsScreen() {
   const [showFilters, setShowFilters] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [minConfidence, setMinConfidence] = useState<number>(0);
-  const [selectedUOM, setSelectedUOM] = useState<string>("all");
-  const [searchText, setSearchText] = useState<string>("");
-  const [sortBy, setSortBy] = useState<SortType>("default");
-  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
+   const [selectedUOM, setSelectedUOM] = useState<string>("all");
+   const [searchText, setSearchText] = useState<string>("");
+   const [sortBy, setSortBy] = useState<SortType>("default");
+   const [viewMode, setViewMode] = useState<"list" | "grid">("list");
+   const [selectedLevel, setSelectedLevel] = useState<string>("all");
+
 
   // Result feedback modal
   const [showResultModal, setShowResultModal] = useState(false);
@@ -174,9 +176,14 @@ export default function TakeoffResultsScreen() {
       filtered = filtered.filter(item => item.confidence >= minConfidence);
     }
 
-    if (selectedUOM !== "all") {
-      filtered = filtered.filter(item => item.uom === selectedUOM);
-    }
+     if (selectedUOM !== "all") {
+       filtered = filtered.filter(item => item.uom === selectedUOM);
+     }
+
+     if (selectedLevel !== "all") {
+       filtered = filtered.filter(item => (item.context.level || "").toLowerCase() === selectedLevel.toLowerCase());
+     }
+
 
     if (searchText.trim()) {
       const search = searchText.toLowerCase();
@@ -212,10 +219,20 @@ export default function TakeoffResultsScreen() {
     return filtered;
   }, [allItems, selectedCategory, minConfidence, selectedUOM, searchText, sortBy]);
 
-  const availableUOMs = useMemo(() => {
-    const uoms = new Set(allItems.map(item => item.uom));
-    return Array.from(uoms).sort();
-  }, [allItems]);
+   const availableUOMs = useMemo(() => {
+     const uoms = new Set(allItems.map(item => item.uom));
+     return Array.from(uoms).sort();
+   }, [allItems]);
+
+   const availableLevels = useMemo(() => {
+     const counts = new Map<string, number>();
+     allItems.forEach((it) => {
+       const lvl = (it.context.level || "UNKNOWN");
+       counts.set(lvl, (counts.get(lvl) || 0) + 1);
+     });
+     return Array.from(counts.entries());
+   }, [allItems]);
+
 
   // Guard to avoid double-loads
   const hasLoadedRef = React.useRef<{[id: string]: boolean}>({});
@@ -612,8 +629,31 @@ export default function TakeoffResultsScreen() {
               </View>
             </ScrollView>
 
-            {/* Sort and UOM Filters */}
-            <View className="flex-row space-x-4">
+             {/* Level Filter */}
+             <Text className="font-medium text-gray-700 mb-2">Level</Text>
+             <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-3">
+               <View className="flex-row space-x-2">
+                 <Pressable
+                   onPress={() => setSelectedLevel("all")}
+                   className={`px-3 py-2 rounded-full ${selectedLevel === "all" ? "bg-blue-500" : "bg-white border border-gray-300"}`}
+                 >
+                   <Text className={`text-sm ${selectedLevel === "all" ? "text-white font-medium" : "text-gray-700"}`}>All</Text>
+                 </Pressable>
+                 {availableLevels.map(([lvl, count]) => (
+                   <Pressable
+                     key={String(lvl)}
+                     onPress={() => setSelectedLevel(String(lvl))}
+                     className={`px-3 py-2 rounded-full ${selectedLevel === String(lvl) ? "bg-blue-500" : "bg-white border border-gray-300"}`}
+                   >
+                     <Text className={`text-sm ${selectedLevel === String(lvl) ? "text-white font-medium" : "text-gray-700"}`}>{String(lvl)} ({count})</Text>
+                   </Pressable>
+                 ))}
+               </View>
+             </ScrollView>
+
+             {/* Sort and UOM Filters */}
+             <View className="flex-row space-x-4">
+
               <View className="flex-1">
                 <Text className="font-medium text-gray-700 mb-2">Sort By</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -723,18 +763,20 @@ export default function TakeoffResultsScreen() {
                 Showing {filteredAndSortedItems.length} of {allItems.length} items
               </Text>
             </View>
-            <Pressable
-              onPress={() => {
-                setSelectedCategory("all");
-                setMinConfidence(0);
-                setSelectedUOM("all");
-                setSearchText("");
-                setSortBy("default");
-              }}
-              className="mt-2"
-            >
-              <Text className="text-blue-600 text-sm">Clear all filters</Text>
-            </Pressable>
+             <Pressable
+               onPress={() => {
+                 setSelectedCategory("all");
+                 setMinConfidence(0);
+                 setSelectedUOM("all");
+                 setSelectedLevel("all");
+                 setSearchText("");
+                 setSortBy("default");
+               }}
+               className="mt-2"
+             >
+               <Text className="text-blue-600 text-sm">Clear all filters</Text>
+             </Pressable>
+
           </View>
         )}
         

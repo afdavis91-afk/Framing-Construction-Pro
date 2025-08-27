@@ -1,28 +1,27 @@
-import * as FileSystem from "expo-file-system";
-import { getAnthropicClient } from "../api/anthropic";
-import { RobustJSONParser } from "../utils/jsonParser";
-import {
-  TakeoffLineItem,
-  TakeoffFlag,
-  MaterialSpec,
-  ItemContext,
-  EvidenceReference,
-  ConstructionStandards,
-  WasteRules,
-  ProjectDocument,
-  EnrichmentContext,
-  FlagType,
-  FlagSeverity,
-  ConnectorSchedule,
-  FastenerSchedule,
-  WallType,
-  ProjectInfo,
-  // Add missing imports for new systems
-  JoistSystem,
-  RoofFraming,
-  SheathingSystem,
-} from "../types/construction";
-import { enrichmentService } from "./enrichmentService";
+ import * as FileSystem from "expo-file-system";
+ import { getAnthropicClient } from "../api/anthropic";
+ import { RobustJSONParser } from "../utils/jsonParser";
+ import {
+   TakeoffLineItem,
+   TakeoffFlag,
+   ConstructionStandards,
+   WasteRules,
+   ProjectDocument,
+   EnrichmentContext,
+   FlagType,
+   FlagSeverity,
+   ConnectorSchedule,
+   FastenerSchedule,
+   WallType,
+   ProjectInfo,
+   // Add missing imports for new systems
+   JoistSystem,
+   RoofFraming,
+   SheathingSystem,
+ } from "../types/construction";
+ import { enrichmentService } from "./enrichmentService";
+ import { normalizeLevel } from "../utils/levels";
+
 
 export interface PDFAnalysisResult {
   lineItems: TakeoffLineItem[];
@@ -665,15 +664,16 @@ export class PDFAnalysisService {
                   fireRating: item.material?.fireRating,
                   soundRating: item.material?.soundRating,
                 },
-                context: {
-                  scope: item.context?.scope || "Unknown",
-                  wallType: item.context?.wallType,
-                  level: item.context?.level || "L1",
-                  sheetRef: item.context?.sheetRef || "Unknown",
-                  viewRef: item.context?.viewRef || "Plan",
-                  bbox: item.context?.bbox,
-                  sourceNotes: item.context?.sourceNotes || [],
-                },
+                 context: {
+                   scope: item.context?.scope || "Unknown",
+                   wallType: item.context?.wallType,
+                   level: normalizeLevel(item.context?.level || "L1"),
+                   sheetRef: item.context?.sheetRef || "Unknown",
+                   viewRef: item.context?.viewRef || "Plan",
+                   bbox: item.context?.bbox,
+                   sourceNotes: item.context?.sourceNotes || [],
+                 },
+
                 assumptions: item.assumptions || [],
                 confidence: Math.max(0, Math.min(1, Number(item.confidence) || 0.5)),
                 evidenceRefs: Array.isArray(item.evidenceRefs)
@@ -907,29 +907,32 @@ export class PDFAnalysisService {
           }).filter(Boolean) as WallType[]
         : [];
 
-      const projectInfo: ProjectInfo = parsed.project ? (() => {
-        try {
-          return {
-            name: parsed.project.name || "Unknown Project",
-            address: parsed.project.address || "",
-            levels: Array.isArray(parsed.project.levels) ? parsed.project.levels : ["L1"],
-            buildingCode: parsed.project.buildingCode,
-            seismicCategory: parsed.project.seismicCategory,
-            windCategory: parsed.project.windCategory,
-          };
-        } catch (error) {
-          console.warn('Error parsing project info:', error, parsed.project);
-          return {
-            name: "Unknown Project",
-            address: "",
-            levels: ["L1"],
-          };
-        }
-      })() : {
-        name: "Unknown Project",
-        address: "",
-        levels: ["L1"],
-      };
+       const projectInfo: ProjectInfo = parsed.project ? (() => {
+         try {
+           const rawLevels = Array.isArray(parsed.project.levels) ? parsed.project.levels : ["L1"];
+           const levels = Array.from(new Set(rawLevels.map((l: string) => normalizeLevel(l))));
+           return {
+             name: parsed.project.name || "Unknown Project",
+             address: parsed.project.address || "",
+             levels,
+             buildingCode: parsed.project.buildingCode,
+             seismicCategory: parsed.project.seismicCategory,
+             windCategory: parsed.project.windCategory,
+           };
+         } catch (error) {
+           console.warn('Error parsing project info:', error, parsed.project);
+           return {
+             name: "Unknown Project",
+             address: "",
+             levels: ["GROUND FLOOR"],
+           } as any;
+         }
+       })() : {
+         name: "Unknown Project",
+         address: "",
+         levels: ["GROUND FLOOR"],
+       } as any;
+
 
       return {
         lineItems,

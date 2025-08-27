@@ -1,23 +1,21 @@
-import * as FileSystem from "expo-file-system";
-import { getOpenAIClient } from "../api/openai";
-import {
-  DrawingPage,
-  DrawingAnalysis,
-  PageTile,
-  BoundingBox,
-  GeoEntity,
-  DrawingFlag,
-  PageClassification,
-  DrawingDiscipline,
-  DrawingScale,
-  NorthArrow,
-  ProjectDocument,
-  EnrichmentContext,
-  TakeoffLineItem,
-  MaterialSpec,
-  ItemContext,
-  EvidenceReference,
-} from "../types/construction";
+ import * as FileSystem from "expo-file-system";
+ import { getOpenAIClient } from "../api/openai";
+ import {
+   DrawingPage,
+   DrawingAnalysis,
+   PageTile,
+   BoundingBox,
+   GeoEntity,
+   DrawingFlag,
+   PageClassification,
+   DrawingDiscipline,
+   DrawingScale,
+   NorthArrow,
+   ProjectDocument,
+   EnrichmentContext,
+ } from "../types/construction";
+ import { inferLevelFromSheet } from "../utils/levels";
+
 
 export interface DrawingUnderstandingOptions {
   maxTileSize?: number; // pixels
@@ -228,21 +226,31 @@ Extract sheet IDs from title blocks, determine discipline from content, and clas
     const tiles = await this.generatePageTiles(page);
     page.tiles = tiles;
 
-    // Step 2: Classify the page type
-    const classification = await this.classifyPage(tiles[0]); // Use first tile for classification
-    page.classification = classification.type;
-    page.discipline = classification.discipline;
+     // Step 2: Classify the page type
+     const classification = await this.classifyPage(tiles[0]); // Use first tile for classification
+     page.classification = classification.type;
+     page.discipline = classification.discipline;
+     const inferredLevel = inferLevelFromSheet(page.sheetId, page.title);
+
 
     // Step 3: Extract scale and coordinate system
     const scaleInfo = await this.extractScaleAndUnits(tiles);
     page.scale = scaleInfo.scale;
     page.northArrow = scaleInfo.northArrow;
 
-    // Step 4: Extract geometric entities based on page type
-    if (page.classification === "plan" && this.options.enableGeometryExtraction) {
-      const entities = await this.extractGeometricEntities(tiles, page.scale);
-      page.entities = entities;
-    }
+     // Step 4: Extract geometric entities based on page type
+     if (page.classification === "plan" && this.options.enableGeometryExtraction) {
+       const entities = await this.extractGeometricEntities(tiles, page.scale);
+       // Stamp inferred level onto entities that lack an explicit level
+       page.entities = (entities || []).map((e) => {
+         const loc = e.location || {};
+         if (!loc.level || String(loc.level).trim().length === 0 || String(loc.level).toLowerCase() === "unknown") {
+           return { ...e, location: { ...loc, level: inferredLevel } };
+         }
+         return e;
+       });
+     }
+
 
     // Step 5: Calculate page confidence
     page.confidence = this.calculatePageConfidence(page);

@@ -276,6 +276,20 @@ export class ExportService {
       });
     }
 
+     // Levels captured summary
+     const levelCounts = new Map<string, number>();
+     takeoff.lineItems.forEach((it) => {
+       const lvl = it.context.level || "UNKNOWN";
+       levelCounts.set(lvl, (levelCounts.get(lvl) || 0) + 1);
+     });
+     if (levelCounts.size > 0) {
+       lines.push("\n\nLEVELS CAPTURED");
+       lines.push("-" .repeat(30));
+       Array.from(levelCounts.entries()).forEach(([lvl, count]) => {
+         lines.push(`${lvl}: ${count} item(s)`);
+       });
+     }
+
      // AI decisions
      const decisions = (takeoff as any).decisions as any[] | undefined;
      if (Array.isArray(decisions) && decisions.length > 0) {

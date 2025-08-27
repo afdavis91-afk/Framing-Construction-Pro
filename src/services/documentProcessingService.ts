@@ -6,6 +6,7 @@
  import { useSettingsStore } from "../state/settingsStore";
  import { ProjectDocument, Takeoff, EnrichmentContext } from "../types/construction";
  import { runExpertDecisions } from "./enrichmentService/expert";
+ import { inferLevelFromSheet, normalizeLevel } from "../utils/levels";
  import * as FileSystem from "expo-file-system";
  import * as Network from "expo-network";
 
@@ -254,13 +255,33 @@ export class DocumentProcessingService {
           },
           enableFallbacks ? () => this.createMinimalDrawingAnalysis(document) : undefined
         );
-      } else {
-        drawingAnalysis = this.createMinimalDrawingAnalysis(document);
-        updateProgress(100, this.processingSteps[2].weight, 2);
-      }
+       } else {
+         drawingAnalysis = this.createMinimalDrawingAnalysis(document);
+         updateProgress(100, this.processingSteps[2].weight, 2);
+       }
 
-      // Step 4: Data Integration
-      const enrichedLineItems = await executeStepWithRetry(
+       // Backfill/normalize levels on baseline items using drawing pages
+       try {
+         const sheetLevelMap = new Map<string, string>();
+         for (const p of (drawingAnalysis?.pages || [])) {
+           if (p?.sheetId) {
+             sheetLevelMap.set(p.sheetId, inferLevelFromSheet(p.sheetId, p.title));
+           }
+         }
+         for (const item of analysisResult.lineItems) {
+           const current = String(item.context?.level || "UNKNOWN");
+           const normalized = normalizeLevel(current);
+           const sheet = item.context?.sheetRef || "";
+           const inferred = sheet && sheetLevelMap.has(sheet) ? sheetLevelMap.get(sheet)! : normalizeLevel(sheet);
+           if (normalized === "UNKNOWN" || (normalized === "GROUND FLOOR" && inferred !== "UNKNOWN" && inferred !== "GROUND FLOOR")) {
+             (item as any).context.level = inferred;
+           }
+         }
+       } catch {}
+ 
+       // Step 4: Data Integration
+       const enrichedLineItems = await executeStepWithRetry(
+
         this.processingSteps[3],
         3,
         async () => {
@@ -319,10 +340,12 @@ export class DocumentProcessingService {
 
        // Step 6: Expert Decisions (optional)
        const settings = useSettingsStore.getState();
-       let finalLineItems = adjustedLineItems;
-       let decisionFlags: any[] = [];
-       let decisionRecords: any[] = [];
-       let confidenceBump = 0;
+        let finalLineItems = adjustedLineItems;
+        let decisionFlags: any[] = [];
+        let decisionRecords: any[] = [];
+        let coverageFlags: any[] = [];
+        let confidenceBump = 0;
+
 
        if (settings.enableAutoDecisions) {
          const expertResult = await executeStepWithRetry(
@@ -343,13 +366,39 @@ export class DocumentProcessingService {
          decisionFlags = expertResult.flags;
          decisionRecords = expertResult.decisions;
          confidenceBump = expertResult.confidenceDelta || 0;
-       } else {
-         // If disabled, mark step complete without changes
-         updateProgress(100, this.processingSteps[5].weight, 5);
-       }
+        } else {
+          // If disabled, mark step complete without changes
+          updateProgress(100, this.processingSteps[5].weight, 5);
+        }
 
-       // Create takeoff with processing metadata
-       const baseConfidence = this.calculateProcessingConfidence(
+        // Coverage flag: detect missing levels
+        try {
+          const pageLevels = new Set<string>();
+          for (const p of (drawingAnalysis?.pages || [])) {
+            const lvl = inferLevelFromSheet(p?.sheetId, p?.title);
+            if (lvl !== "UNKNOWN") pageLevels.add(lvl);
+          }
+          const itemLevels = new Set<string>();
+          for (const it of finalLineItems) {
+            const nl = normalizeLevel(it.context?.level);
+            if (nl !== "UNKNOWN") itemLevels.add(nl);
+          }
+          const missing: string[] = [];
+          pageLevels.forEach((lvl) => { if (!itemLevels.has(lvl)) missing.push(lvl); });
+          if (missing.length > 0) {
+            coverageFlags.push({
+              type: "MISSING_INFO",
+              message: `Detected ${missing.join(", ")} plans but found no items for those levels`,
+              severity: "high",
+              sheets: [],
+              resolved: false,
+            });
+          }
+        } catch {}
+ 
+        // Create takeoff with processing metadata
+        const baseConfidence = this.calculateProcessingConfidence(
+
          analysisResult.confidence, 
          drawingAnalysis?.confidence || 0, 
          processingErrors
@@ -367,9 +416,11 @@ export class DocumentProcessingService {
          flags: [
            ...analysisResult.flags,
            ...(drawingAnalysis?.flags || []),
-           ...validationFlags,
-           ...decisionFlags,
-           ...this.createProcessingFlags(processingErrors),
+            ...validationFlags,
+            ...decisionFlags,
+            ...coverageFlags,
+            ...this.createProcessingFlags(processingErrors),
+
            {
              type: "PROCESSING_COMPLETE" as any,
              message: `Document processing completed ${processingErrors.length > 0 ? "with warnings" : "successfully"}`,
