@@ -124,13 +124,15 @@ export class ExportService {
         updatedAt: takeoff.updatedAt,
         confidence: takeoff.confidence,
         // wasteRules are stored in construction standards, not in takeoff
-        lineItems: takeoff.lineItems.map(item => ({
-          ...item,
-          evidenceRefs: options.includeEvidence ? item.evidenceRefs : undefined,
-          assumptions: options.includeAssumptions ? item.assumptions : undefined,
-        })),
-        flags: options.includeFlags ? takeoff.flags : undefined,
-      },
+         lineItems: takeoff.lineItems.map(item => ({
+           ...item,
+           evidenceRefs: options.includeEvidence ? item.evidenceRefs : undefined,
+           assumptions: options.includeAssumptions ? item.assumptions : undefined,
+         })),
+         flags: options.includeFlags ? takeoff.flags : undefined,
+         decisions: (takeoff as any).decisions || [],
+       },
+
       exportOptions: options,
     };
 
@@ -274,17 +276,32 @@ export class ExportService {
       });
     }
 
-    // Add waste factors from construction standards
-    const constructionStandards = useConstructionStore.getState().constructionStandards;
-    lines.push("\n\nWASTE FACTORS APPLIED");
-    lines.push("-" .repeat(30));
-    lines.push(`Studs: ${constructionStandards.wasteFactors.studsPct}%`);
-    lines.push(`Plates: ${constructionStandards.wasteFactors.platesPct}%`);
-    lines.push(`Sheathing: ${constructionStandards.wasteFactors.sheathingPct}%`);
-    lines.push(`Blocking: ${constructionStandards.wasteFactors.blockingPct}%`);
-    lines.push(`Fasteners: ${constructionStandards.wasteFactors.fastenersPct}%`);
+     // AI decisions
+     const decisions = (takeoff as any).decisions as any[] | undefined;
+     if (Array.isArray(decisions) && decisions.length > 0) {
+       lines.push("\n\nAI DECISIONS");
+       lines.push("-" .repeat(30));
+       const byField: Record<string, number> = {};
+       decisions.forEach((d) => { byField[d.field] = (byField[d.field] || 0) + 1; });
+       Object.entries(byField).forEach(([field, count]) => {
+         lines.push(`Field ${field}: ${count} change(s)`);
+       });
+       const avg = decisions.reduce((s, d) => s + (d.confidence || 0), 0) / decisions.length;
+       lines.push(`Average Decision Confidence: ${(avg * 100).toFixed(1)}%`);
+     }
 
-    return lines.join("\n");
+     // Add waste factors from construction standards
+     const constructionStandards = useConstructionStore.getState().constructionStandards;
+     lines.push("\n\nWASTE FACTORS APPLIED");
+     lines.push("-" .repeat(30));
+     lines.push(`Studs: ${constructionStandards.wasteFactors.studsPct}%`);
+     lines.push(`Plates: ${constructionStandards.wasteFactors.platesPct}%`);
+     lines.push(`Sheathing: ${constructionStandards.wasteFactors.sheathingPct}%`);
+     lines.push(`Blocking: ${constructionStandards.wasteFactors.blockingPct}%`);
+     lines.push(`Fasteners: ${constructionStandards.wasteFactors.fastenersPct}%`);
+
+     return lines.join("\n");
+
   }
 
   private generatePricingComparisonExport(

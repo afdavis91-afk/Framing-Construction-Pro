@@ -1,11 +1,14 @@
-import { PDFAnalysisService } from "./pdfAnalysisService";
-import { drawingUnderstandingService } from "./drawingUnderstandingService";
-import { materialValidationService } from "./materialValidationService";
-import { performanceOptimizationService } from "./performanceOptimizationService";
-import { useConstructionStore } from "../state/constructionStore";
-import { ProjectDocument, Takeoff, EnrichmentContext } from "../types/construction";
-import * as FileSystem from "expo-file-system";
-import * as Network from "expo-network";
+ import { PDFAnalysisService } from "./pdfAnalysisService";
+ import { drawingUnderstandingService } from "./drawingUnderstandingService";
+ import { materialValidationService } from "./materialValidationService";
+ import { performanceOptimizationService } from "./performanceOptimizationService";
+ import { useConstructionStore } from "../state/constructionStore";
+ import { useSettingsStore } from "../state/settingsStore";
+ import { ProjectDocument, Takeoff, EnrichmentContext } from "../types/construction";
+ import { runExpertDecisions } from "./enrichmentService/expert";
+ import * as FileSystem from "expo-file-system";
+ import * as Network from "expo-network";
+
 
 interface ProcessingStep {
   id: string;
@@ -58,13 +61,20 @@ export class DocumentProcessingService {
       description: "Merging text analysis with geometric data",
       weight: 15
     },
-    {
-      id: "validation_checks",
-      name: "Quality Validation",
-      description: "Validating material capture completeness and specifications",
-      weight: 10
-    }
-  ];
+     {
+       id: "validation_checks",
+       name: "Quality Validation",
+       description: "Validating material capture completeness and specifications",
+       weight: 10
+     },
+     {
+       id: "expert_decisions",
+       name: "Expert Reasoning",
+       description: "Applying defensible decisions to fill gaps",
+       weight: 5
+     }
+   ];
+
 
   constructor() {
     this.analysisService = new PDFAnalysisService({
@@ -263,79 +273,115 @@ export class DocumentProcessingService {
         enableFallbacks ? () => analysisResult.lineItems : undefined
       );
 
-      // Step 5: Quality Validation
-      const { validationFlags, adjustedLineItems } = await executeStepWithRetry(
-        this.processingSteps[4],
-        4,
-        async () => {
-          // Run material validation
-          const validationReports = await materialValidationService.validateMaterials(
-            enrichedLineItems,
-            (progress) => updateProgress(progress * 0.7, this.processingSteps[4].weight, 4)
-          );
+       // Step 5: Quality Validation
+       const { validationFlags, adjustedLineItems } = await executeStepWithRetry(
+         this.processingSteps[4],
+         4,
+         async () => {
+           // Run material validation
+           const validationReports = await materialValidationService.validateMaterials(
+             enrichedLineItems,
+             (progress) => updateProgress(progress * 0.7, this.processingSteps[4].weight, 4)
+           );
 
-          // Apply confidence adjustments
-          const adjustedItems = enrichedLineItems.map((item: any) => {
-            const report = validationReports.find(r => r.itemId === item.itemId);
-            if (report) {
-              return {
-                ...item,
-                confidence: report.adjustedConfidence,
-                assumptions: [
-                  ...item.assumptions,
-                  ...report.validationResults
-                    .filter((vr: any) => !vr.result.passed && vr.result.suggestion)
-                    .map((vr: any) => `Validation: ${vr.result.suggestion}`)
-                ]
-              };
-            }
-            return item;
-          });
+           // Apply confidence adjustments
+           const adjustedItems = enrichedLineItems.map((item: any) => {
+             const report = validationReports.find(r => r.itemId === item.itemId);
+             if (report) {
+               return {
+                 ...item,
+                 confidence: report.adjustedConfidence,
+                 assumptions: [
+                   ...item.assumptions,
+                   ...report.validationResults
+                     .filter((vr: any) => !vr.result.passed && vr.result.suggestion)
+                     .map((vr: any) => `Validation: ${vr.result.suggestion}`)
+                 ]
+               };
+             }
+             return item;
+           });
 
-          // Collect validation flags
-          const allValidationFlags = validationReports.flatMap((r: any) => r.flags);
-          
-          // Run legacy validation
-          updateProgress(70, this.processingSteps[4].weight, 4);
-          const legacyFlags = this.validateMaterialCapture(adjustedItems, drawingAnalysis);
-          
-          return {
-            validationFlags: [...allValidationFlags, ...legacyFlags],
-            adjustedLineItems: adjustedItems
-          };
-        },
-        enableFallbacks ? () => ({ validationFlags: [], adjustedLineItems: enrichedLineItems }) : undefined
-      );
+           // Collect validation flags
+           const allValidationFlags = validationReports.flatMap((r: any) => r.flags);
+           
+           // Run legacy validation
+           updateProgress(70, this.processingSteps[4].weight, 4);
+           const legacyFlags = this.validateMaterialCapture(adjustedItems, drawingAnalysis);
+           
+           return {
+             validationFlags: [...allValidationFlags, ...legacyFlags],
+             adjustedLineItems: adjustedItems
+           };
+         },
+         enableFallbacks ? () => ({ validationFlags: [], adjustedLineItems: enrichedLineItems }) : undefined
+       );
 
-      // Create takeoff with processing metadata
-      const takeoff: Omit<Takeoff, "id" | "createdAt" | "updatedAt"> = {
-        project: analysisResult.projectInfo,
-        wallTypes: [],
-        lineItems: adjustedLineItems,
-        connectorSchedules: [],
-        fastenerSchedules: [],
-        joistSystems: [],
-        roofFraming: [],
-        sheathingSystems: [],
-        flags: [
-          ...analysisResult.flags,
-          ...(drawingAnalysis?.flags || []),
-          ...validationFlags,
-          ...this.createProcessingFlags(processingErrors),
-          {
-            type: "PROCESSING_COMPLETE" as any,
-            message: `Document processing completed ${processingErrors.length > 0 ? "with warnings" : "successfully"}`,
-            severity: processingErrors.length > 0 ? "medium" : "low",
-            sheets: [],
-            resolved: true,
-          } as any
-        ],
-        confidence: this.calculateProcessingConfidence(
-          analysisResult.confidence, 
-          drawingAnalysis?.confidence || 0, 
-          processingErrors
-        ),
-      };
+       // Step 6: Expert Decisions (optional)
+       const settings = useSettingsStore.getState();
+       let finalLineItems = adjustedLineItems;
+       let decisionFlags: any[] = [];
+       let decisionRecords: any[] = [];
+       let confidenceBump = 0;
+
+       if (settings.enableAutoDecisions) {
+         const expertResult = await executeStepWithRetry(
+           this.processingSteps[5],
+           5,
+           async () => {
+             const ctx: EnrichmentContext = {
+               projectDocuments: project.documents,
+               baselineAnalysis: analysisResult,
+               constructionStandards: store.constructionStandards,
+             };
+             return await runExpertDecisions(adjustedLineItems, ctx, settings.decisionMinConfidence);
+           },
+           enableFallbacks ? () => ({ updatedItems: adjustedLineItems, decisions: [], flags: [], confidenceDelta: 0 }) : undefined
+         );
+
+         finalLineItems = expertResult.updatedItems;
+         decisionFlags = expertResult.flags;
+         decisionRecords = expertResult.decisions;
+         confidenceBump = expertResult.confidenceDelta || 0;
+       } else {
+         // If disabled, mark step complete without changes
+         updateProgress(100, this.processingSteps[5].weight, 5);
+       }
+
+       // Create takeoff with processing metadata
+       const baseConfidence = this.calculateProcessingConfidence(
+         analysisResult.confidence, 
+         drawingAnalysis?.confidence || 0, 
+         processingErrors
+       );
+
+       const takeoff: Omit<Takeoff, "id" | "createdAt" | "updatedAt"> = {
+         project: analysisResult.projectInfo,
+         wallTypes: [],
+         lineItems: finalLineItems,
+         connectorSchedules: [],
+         fastenerSchedules: [],
+         joistSystems: [],
+         roofFraming: [],
+         sheathingSystems: [],
+         flags: [
+           ...analysisResult.flags,
+           ...(drawingAnalysis?.flags || []),
+           ...validationFlags,
+           ...decisionFlags,
+           ...this.createProcessingFlags(processingErrors),
+           {
+             type: "PROCESSING_COMPLETE" as any,
+             message: `Document processing completed ${processingErrors.length > 0 ? "with warnings" : "successfully"}`,
+             severity: processingErrors.length > 0 ? "medium" : "low",
+             sheets: [],
+             resolved: true,
+           } as any
+         ],
+         confidence: Math.min(1, baseConfidence + confidenceBump),
+         decisions: decisionRecords,
+       };
+
 
       const takeoffId = store.addTakeoff(projectId, takeoff);
 

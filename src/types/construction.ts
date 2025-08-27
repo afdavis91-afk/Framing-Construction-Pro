@@ -33,25 +33,28 @@ export interface ProjectInfo {
   windCategory?: string;
 }
 
-export interface Takeoff {
-  id: string;
-  createdAt: Date;
-  updatedAt: Date;
-  project: ProjectInfo;
-  wallTypes: WallType[];
-  lineItems: TakeoffLineItem[];
-  // Enhanced schedules for comprehensive material tracking
-  connectorSchedules: ConnectorSchedule[];
-  fastenerSchedules: FastenerSchedule[];
-  // New systems for comprehensive framing analysis
-  joistSystems: JoistSystem[];
-  roofFraming: RoofFraming[];
-  sheathingSystems: SheathingSystem[];
-  flags: TakeoffFlag[];
-  confidence: number;
-  // Optional processing metadata for diagnostics
-  processingMeta?: ProcessingMeta;
-}
+ export interface Takeoff {
+   id: string;
+   createdAt: Date;
+   updatedAt: Date;
+   project: ProjectInfo;
+   wallTypes: WallType[];
+   lineItems: TakeoffLineItem[];
+   // Enhanced schedules for comprehensive material tracking
+   connectorSchedules: ConnectorSchedule[];
+   fastenerSchedules: FastenerSchedule[];
+   // New systems for comprehensive framing analysis
+   joistSystems: JoistSystem[];
+   roofFraming: RoofFraming[];
+   sheathingSystems: SheathingSystem[];
+   flags: TakeoffFlag[];
+   confidence: number;
+   // Optional processing metadata for diagnostics
+   processingMeta?: ProcessingMeta;
+   // AI expert decisions applied to this takeoff
+   decisions?: DecisionRecord[];
+ }
+
 
 export interface TakeoffLineItem {
   itemId: string;
@@ -758,14 +761,29 @@ export interface ProcessingMeta {
   steps?: Array<{ id: string; status: "ok" | "failed"; elapsedMs?: number; lastError?: string }>;
 }
 
-export interface StepTraceEvent {
-  type: "session_start" | "attempt_start" | "attempt_error" | "attempt_success" | "session_end";
-  stepId?: string;
-  attempt?: number;
-  message?: string;
-  retryable?: boolean;
-  timestamp: string;
-  latencyMs?: number;
-  error?: string;
-  traceId: string;
-}
+ export interface StepTraceEvent {
+   type: "session_start" | "attempt_start" | "attempt_error" | "attempt_success" | "session_end";
+   stepId?: string;
+   attempt?: number;
+   message?: string;
+   retryable?: boolean;
+   timestamp: string;
+   latencyMs?: number;
+   error?: string;
+   traceId: string;
+ }
+ 
+ // Expert decision system types
+ export interface DecisionRecord {
+   id: string;
+   itemId: string;
+   field: string; // e.g., "material.spec", "material.plyCount"
+   from?: any;
+   to: any;
+   confidence: number; // 0-1
+   rationale: string;
+   sheets: string[];
+   timestamp: string; // ISO string
+   refs?: EvidenceReference[];
+ }
+

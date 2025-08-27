@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useMemo } from "react";
-import { View, Text, Pressable, Modal, Switch, FlatList, ScrollView, TextInput, ActivityIndicator } from "react-native";
+ import React, { useState, useEffect, useMemo } from "react";
+ import { View, Text, Pressable, Modal, Switch, FlatList, ScrollView, TextInput } from "react-native";
+
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRoute, RouteProp, useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -99,7 +100,9 @@ export default function TakeoffResultsScreen() {
   const { takeoffId, projectId } = route.params;
   const netInfo = useNetInfo();
   
-  const { projects, processingTraces } = useConstructionStore();
+   const { projects, processingTraces } = useConstructionStore();
+   const updateTakeoff = useConstructionStore((s) => s.updateTakeoff);
+
   const [showExportModal, setShowExportModal] = useState(false);
   const [exportOptions, setExportOptions] = useState<ExportOptions>({
     format: "json",
@@ -124,7 +127,9 @@ export default function TakeoffResultsScreen() {
   const [resultTitle, setResultTitle] = useState("");
   const [resultMessage, setResultMessage] = useState("");
   const openResult = (t: string, m: string) => { setResultTitle(t); setResultMessage(m); setShowResultModal(true); };
-  const [showTraceModal, setShowTraceModal] = useState(false);
+   const [showTraceModal, setShowTraceModal] = useState(false);
+   const [showDecisionsModal, setShowDecisionsModal] = useState(false);
+
 
   // Pricing state
   const preferences = useDualPricingStore((s) => s.preferences);
@@ -145,8 +150,10 @@ export default function TakeoffResultsScreen() {
     : Array.isArray((takeoff as any)?.takeoff)
     ? ((takeoff as any).takeoff as any[])
     : [];
-  const flagsSafe = Array.isArray(takeoff?.flags) ? takeoff!.flags : [];
-  const flagsView = flagsSafe.map((f) => ({ ...f, sheets: Array.isArray(f.sheets) ? f.sheets : [] }));
+   const flagsSafe = Array.isArray(takeoff?.flags) ? takeoff!.flags : [];
+   const flagsView = flagsSafe.map((f) => ({ ...f, sheets: Array.isArray(f.sheets) ? f.sheets : [] }));
+   const decisions = Array.isArray((takeoff as any)?.decisions) ? (takeoff as any).decisions as any[] : [];
+
 
   // Aggregate recent traces for project documents
   const projectDocIds = (project?.documents || []).map(d => d.id);
@@ -238,19 +245,58 @@ export default function TakeoffResultsScreen() {
     }
   };
 
-  const handleExport = async () => {
-    if (!takeoff || !project) return;
-    try {
-      setIsExporting(true);
-      await exportService.exportTakeoff(takeoff, project, exportOptions);
-      setShowExportModal(false);
-      openResult("Export Complete", "Takeoff has been exported successfully.");
-    } catch (error) {
-      openResult("Export Failed", "Failed to export takeoff. Please try again.");
-    } finally {
-      setIsExporting(false);
-    }
-  };
+   const handleExport = async () => {
+     if (!takeoff || !project) return;
+     try {
+       setIsExporting(true);
+       await exportService.exportTakeoff(takeoff, project, exportOptions);
+       setShowExportModal(false);
+       openResult("Export Complete", "Takeoff has been exported successfully.");
+     } catch (error) {
+       openResult("Export Failed", "Failed to export takeoff. Please try again.");
+     } finally {
+       setIsExporting(false);
+     }
+   };
+
+   const setFieldByPath = (obj: any, path: string, value: any) => {
+     const parts = path.split(".");
+     let target = obj;
+     for (let i = 0; i < parts.length - 1; i++) {
+       if (target[parts[i]] == null) return;
+       target = target[parts[i]];
+     }
+     if (value === undefined) {
+       try { delete target[parts[parts.length - 1]]; } catch {}
+     } else {
+       target[parts[parts.length - 1]] = value;
+     }
+   };
+
+   const undoDecision = (decisionId: string) => {
+     if (!takeoff) return;
+     const currentDecisions = decisions.slice();
+     const decision = currentDecisions.find((d) => d.id === decisionId);
+     if (!decision) return;
+     const items = [...takeoff.lineItems.map((it) => ({ ...it, material: { ...it.material }, context: { ...it.context }, assumptions: [...it.assumptions] }))];
+     const idx = items.findIndex((it) => it.itemId === decision.itemId);
+     if (idx >= 0) {
+       setFieldByPath(items[idx] as any, decision.field, decision.from);
+     }
+     const nextDecisions = currentDecisions.filter((d) => d.id !== decisionId);
+     updateTakeoff(takeoffId, { lineItems: items, decisions: nextDecisions });
+   };
+
+   const undoAllDecisions = () => {
+     if (!takeoff) return;
+     let items = [...takeoff.lineItems.map((it) => ({ ...it, material: { ...it.material }, context: { ...it.context }, assumptions: [...it.assumptions] }))];
+     decisions.forEach((decision) => {
+       const idx = items.findIndex((it) => it.itemId === decision.itemId);
+       if (idx >= 0) setFieldByPath(items[idx] as any, decision.field, decision.from);
+     });
+     updateTakeoff(takeoffId, { lineItems: items, decisions: [] });
+   };
+
 
   if (!takeoff) {
     return (
@@ -273,24 +319,43 @@ export default function TakeoffResultsScreen() {
         </View>
       )}
 
-      {/* Takeoff Header */}
-      <View className="bg-white p-4 border-b border-gray-200">
-        <View className="flex-row justify-between items-center">
-          <View>
-            <Text className="text-lg font-semibold text-gray-900 mb-2">Takeoff Results</Text>
-            <View className="flex-row items-center">
-              <Text className="text-sm text-gray-500">
-                {filteredAndSortedItems.length} of {allItems.length} line items
-              </Text>
-              <Text className="text-sm text-gray-400 mx-2">•</Text>
-              <Text className="text-sm text-gray-500">{Math.round(takeoff.confidence * 100)}% confidence</Text>
-            </View>
-          </View>
-          <Pressable onPress={() => setShowTraceModal(true)} className="px-3 py-2 rounded border border-gray-300">
-            <Text className="text-xs text-gray-700">View processing details</Text>
-          </Pressable>
-        </View>
-      </View>
+       {/* Takeoff Header */}
+       <View className="bg-white p-4 border-b border-gray-200">
+         <View className="flex-row justify-between items-center">
+           <View>
+             <Text className="text-lg font-semibold text-gray-900 mb-2">Takeoff Results</Text>
+             <View className="flex-row items-center">
+               <Text className="text-sm text-gray-500">
+                 {filteredAndSortedItems.length} of {allItems.length} line items
+               </Text>
+               <Text className="text-sm text-gray-400 mx-2">•</Text>
+               <Text className="text-sm text-gray-500">{Math.round(takeoff.confidence * 100)}% confidence</Text>
+             </View>
+           </View>
+           <View className="flex-row items-center">
+             {decisions.length > 0 && (
+               <Pressable onPress={() => setShowDecisionsModal(true)} className="px-3 py-2 rounded border border-blue-300 mr-2" style={{ backgroundColor: "#EFF6FF" }}>
+                 <Text className="text-xs" style={{ color: "#2563EB" }}>Review decisions</Text>
+               </Pressable>
+             )}
+             <Pressable onPress={() => setShowTraceModal(true)} className="px-3 py-2 rounded border border-gray-300">
+               <Text className="text-xs text-gray-700">View processing details</Text>
+             </Pressable>
+           </View>
+         </View>
+         {decisions.length > 0 && (
+           <View className="mt-3 p-3 rounded-lg border" style={{ backgroundColor: "#ECFDF5", borderColor: "#A7F3D0" }}>
+             <View className="flex-row items-center justify-between">
+               <View className="flex-row items-center">
+                 <Ionicons name="checkmark-circle" size={18} color="#059669" />
+                 <Text className="ml-2 text-green-800 font-medium">AI decisions applied</Text>
+               </View>
+               <Text className="text-green-700 text-xs">{decisions.length} changes</Text>
+             </View>
+           </View>
+         )}
+       </View>
+
 
       {/* Flags Section */}
       {flagsView.length > 0 && (
@@ -1022,38 +1087,80 @@ export default function TakeoffResultsScreen() {
         title="Pricing Comparison Details"
       />
 
-      {/* Trace Modal */}
-      <Modal visible={showTraceModal} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setShowTraceModal(false)}>
-        <SafeAreaView className="flex-1 bg-white">
-          <View className="flex-row justify-between items-center px-4 py-3 border-b border-gray-200">
-            <Pressable onPress={() => setShowTraceModal(false)}>
-              <Text className="text-blue-500 text-lg">Close</Text>
-            </Pressable>
-            <Text className="text-lg font-semibold">Processing Details</Text>
-            <View style={{ width: 52 }} />
-          </View>
-          <ScrollView className="flex-1 p-4">
-            {traceEvents.length === 0 ? (
-              <View className="bg-gray-50 p-4 rounded-lg border border-gray-200 items-center">
-                <Ionicons name="information-circle-outline" size={32} color="#6B7280" />
-                <Text className="text-gray-600 mt-2">No details available</Text>
-              </View>
-            ) : (
-              traceEvents.map((ev, idx) => (
-                <View key={`${ev.timestamp}-${idx}`} className="mb-2 p-3 rounded-lg border border-gray-200 bg-white">
-                  <Text className="text-xs text-gray-500">{new Date(ev.timestamp).toLocaleString()}</Text>
-                  <Text className="text-gray-900 font-medium mt-1">{ev.type.replace(/_/g, " ")}</Text>
-                  {ev.stepId ? <Text className="text-gray-700">Step: {ev.stepId}</Text> : null}
-                  {typeof ev.attempt === "number" ? <Text className="text-gray-700">Attempt: {ev.attempt}</Text> : null}
-                  {typeof ev.latencyMs === "number" ? <Text className="text-gray-700">Latency: {ev.latencyMs} ms</Text> : null}
-                  {ev.error ? <Text className="text-red-700 mt-1">{ev.error}</Text> : null}
-                  {ev.message ? <Text className="text-gray-700 mt-1">{ev.message}</Text> : null}
-                </View>
-              ))
-            )}
-          </ScrollView>
-        </SafeAreaView>
-      </Modal>
+       {/* Trace Modal */}
+       <Modal visible={showTraceModal} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setShowTraceModal(false)}>
+         <SafeAreaView className="flex-1 bg-white">
+           <View className="flex-row justify-between items-center px-4 py-3 border-b border-gray-200">
+             <Pressable onPress={() => setShowTraceModal(false)}>
+               <Text className="text-blue-500 text-lg">Close</Text>
+             </Pressable>
+             <Text className="text-lg font-semibold">Processing Details</Text>
+             <View style={{ width: 52 }} />
+           </View>
+           <ScrollView className="flex-1 p-4">
+             {traceEvents.length === 0 ? (
+               <View className="bg-gray-50 p-4 rounded-lg border border-gray-200 items-center">
+                 <Ionicons name="information-circle-outline" size={32} color="#6B7280" />
+                 <Text className="text-gray-600 mt-2">No details available</Text>
+               </View>
+             ) : (
+               traceEvents.map((ev, idx) => (
+                 <View key={`${ev.timestamp}-${idx}`} className="mb-2 p-3 rounded-lg border border-gray-200 bg-white">
+                   <Text className="text-xs text-gray-500">{new Date(ev.timestamp).toLocaleString()}</Text>
+                   <Text className="text-gray-900 font-medium mt-1">{ev.type.replace(/_/g, " ")}</Text>
+                   {ev.stepId ? <Text className="text-gray-700">Step: {ev.stepId}</Text> : null}
+                   {typeof ev.attempt === "number" ? <Text className="text-gray-700">Attempt: {ev.attempt}</Text> : null}
+                   {typeof ev.latencyMs === "number" ? <Text className="text-gray-700">Latency: {ev.latencyMs} ms</Text> : null}
+                   {ev.error ? <Text className="text-red-700 mt-1">{ev.error}</Text> : null}
+                   {ev.message ? <Text className="text-gray-700 mt-1">{ev.message}</Text> : null}
+                 </View>
+               ))
+             )}
+           </ScrollView>
+         </SafeAreaView>
+       </Modal>
+
+       {/* Decisions Modal */}
+       <Modal visible={showDecisionsModal} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setShowDecisionsModal(false)}>
+         <SafeAreaView className="flex-1 bg-white">
+           <View className="flex-row justify-between items-center px-4 py-3 border-b border-gray-200">
+             <Pressable onPress={() => setShowDecisionsModal(false)}>
+               <Text className="text-blue-500 text-lg">Close</Text>
+             </Pressable>
+             <Text className="text-lg font-semibold">AI Decisions ({decisions.length})</Text>
+             <Pressable onPress={undoAllDecisions} disabled={decisions.length === 0}>
+               <Text className="text-red-500 text-lg" style={{ opacity: decisions.length === 0 ? 0.4 : 1 }}>Undo all</Text>
+             </Pressable>
+           </View>
+           <ScrollView className="flex-1 p-4">
+             {decisions.length === 0 ? (
+               <View className="bg-gray-50 p-4 rounded-lg border border-gray-200 items-center">
+                 <Ionicons name="information-circle-outline" size={32} color="#6B7280" />
+                 <Text className="text-gray-600 mt-2">No decisions to review</Text>
+               </View>
+             ) : (
+               decisions.map((d) => (
+                 <View key={d.id} className="mb-3 p-3 rounded-lg border border-gray-200 bg-white">
+                   <Text className="text-gray-900 font-medium">{d.field}</Text>
+                   <Text className="text-gray-700 mt-1">{String(d.itemId)}</Text>
+                   <Text className="text-gray-700 mt-1">{`From: ${d.from ?? "unset"} → To: ${d.to}`}</Text>
+                   <Text className="text-gray-500 text-xs mt-1">{`Confidence: ${Math.round((d.confidence || 0) * 100)}%`}</Text>
+                   <Text className="text-gray-600 text-sm mt-1">{d.rationale}</Text>
+                   {Array.isArray(d.sheets) && d.sheets.length > 0 ? (
+                     <Text className="text-gray-500 text-xs mt-1">Sheets: {d.sheets.join(", ")}</Text>
+                   ) : null}
+                   <View className="flex-row justify-end mt-2">
+                     <Pressable onPress={() => undoDecision(d.id)} className="px-3 py-2 rounded border border-red-300" style={{ backgroundColor: "#FEF2F2" }}>
+                       <Text className="text-xs" style={{ color: "#DC2626" }}>Undo</Text>
+                     </Pressable>
+                   </View>
+                 </View>
+               ))
+             )}
+           </ScrollView>
+         </SafeAreaView>
+       </Modal>
+
     </SafeAreaView>
   );
 }
