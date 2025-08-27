@@ -20,9 +20,9 @@ export interface ProjectDocument {
   processingStatus: ProcessingStatus;
 }
 
-export type DocumentType = 'architectural' | 'structural' | 'specifications' | 'addenda';
+export type DocumentType = "architectural" | "structural" | "specifications" | "addenda";
 
-export type ProcessingStatus = 'pending' | 'processing' | 'completed' | 'failed';
+export type ProcessingStatus = "pending" | "processing" | "completed" | "failed";
 
 export interface ProjectInfo {
   name: string;
@@ -49,6 +49,8 @@ export interface Takeoff {
   sheathingSystems: SheathingSystem[];
   flags: TakeoffFlag[];
   confidence: number;
+  // Optional processing metadata for diagnostics
+  processingMeta?: ProcessingMeta;
 }
 
 export interface TakeoffLineItem {
@@ -72,7 +74,7 @@ export interface TakeoffLineItem {
   nailingSchedule?: FastenerSchedule;
 }
 
-export type UnitOfMeasure = 'EA' | 'LF' | 'SF' | 'BF' | 'LBS';
+export type UnitOfMeasure = "EA" | "LF" | "SF" | "BF" | "LBS";
 
 export interface MaterialSpec {
   spec: string;
@@ -103,10 +105,10 @@ export interface MaterialSpec {
   fireRating?: string;
   soundRating?: string;
   // Joist specific fields
-  joistType?: 'floor' | 'ceiling' | 'roof';
+  joistType?: "floor" | "ceiling" | "roof";
   joistSpacing?: number;
   joistSpan?: number;
-  engineeredType?: 'I-joist' | 'LVL' | 'LSL' | 'PSL' | 'solid_sawn' | 'truss';
+  engineeredType?: "I-joist" | "LVL" | "LSL" | "PSL" | "solid_sawn" | "truss";
   hangerType?: string;
   hangerSize?: string;
   hangerMaterial?: string;
@@ -115,7 +117,7 @@ export interface MaterialSpec {
   bridgingType?: string;
   bridgingSpacing?: number;
   // Rafter specific fields
-  rafterType?: 'common' | 'hip' | 'valley' | 'jack' | 'ridge';
+  rafterType?: "common" | "hip" | "valley" | "jack" | "ridge";
   rafterSpacing?: number;
   rafterSpan?: number;
   pitch?: number;
@@ -126,7 +128,7 @@ export interface MaterialSpec {
   birdsCut?: boolean;
   plumbCut?: boolean;
   // Beam specific fields
-  beamType?: 'header' | 'girder' | 'ridge' | 'collar' | 'tie';
+  beamType?: "header" | "girder" | "ridge" | "collar" | "tie";
   beamSpan?: number;
   designLoad?: number;
   deflectionLimit?: string;
@@ -185,9 +187,9 @@ export interface TakeoffFlag {
   resolved: boolean;
 }
 
-export type FlagType = 'MISSING_INFO' | 'CONFLICT' | 'ASSUMPTION' | 'LOW_CONFIDENCE' | 'SPEC_UNCLEAR';
+export type FlagType = "MISSING_INFO" | "CONFLICT" | "ASSUMPTION" | "LOW_CONFIDENCE" | "SPEC_UNCLEAR";
 
-export type FlagSeverity = 'low' | 'medium' | 'high' | 'critical';
+export type FlagSeverity = "low" | "medium" | "high" | "critical";
 
 export interface WallType {
   id: string;
@@ -270,7 +272,7 @@ export interface EnrichmentFlag {
   resolved: boolean;
 }
 
-export type EnrichmentFlagType = 'SPEC_FOUND' | 'SCHEDULE_MATCHED' | 'CALLOUT_RESOLVED' | 'EVIDENCE_ENHANCED' | 'CONFIDENCE_IMPROVED';
+export type EnrichmentFlagType = "SPEC_FOUND" | "SCHEDULE_MATCHED" | "CALLOUT_RESOLVED" | "EVIDENCE_ENHANCED" | "CONFIDENCE_IMPROVED";
 
 export interface EnrichmentContext {
   projectDocuments: ProjectDocument[];
@@ -317,7 +319,7 @@ export interface MaterialWaste {
 
 export interface JoistSystem {
   id: string;
-  type: 'floor' | 'ceiling' | 'roof';
+  type: "floor" | "ceiling" | "roof";
   joistSize: string;
   joistSpacing: number;
   joistLength: number;
@@ -369,7 +371,7 @@ export interface RoofFraming {
 
 export interface SheathingSystem {
   id: string;
-  type: 'floor' | 'roof' | 'wall';
+  type: "floor" | "roof" | "wall";
   material: string;
   thickness: number;
   grade: string;
@@ -408,9 +410,9 @@ export interface DrawingPage {
   processedAt: Date;
 }
 
-export type DrawingDiscipline = 'architectural' | 'structural' | 'mechanical' | 'electrical' | 'plumbing' | 'civil' | 'unknown';
+export type DrawingDiscipline = "architectural" | "structural" | "mechanical" | "electrical" | "plumbing" | "civil" | "unknown";
 
-export type PageClassification = 'plan' | 'elevation' | 'section' | 'detail' | 'schedule' | 'title' | 'legend' | 'unknown';
+export type PageClassification = "plan" | "elevation" | "section" | "detail" | "schedule" | "title" | "legend" | "unknown";
 
 export interface PageTile {
   id: string;
@@ -421,7 +423,7 @@ export interface PageTile {
 
 export interface DrawingScale {
   ratio: number; // pixels per inch/foot
-  units: 'inches' | 'feet';
+  units: "inches" | "feet";
   textRepresentation: string; // e.g., "1/4\" = 1'-0\""
   confidence: number;
   evidenceBox: BoundingBox;
@@ -468,10 +470,41 @@ export interface GeoEntity {
   };
 }
 
-export type EntityType = 'wall' | 'opening' | 'grid' | 'dimension' | 'framing_member' | 'symbol' | 'room' | 'text_label' | 'connector' | 'fastener' | 'joist' | 'rafter' | 'beam' | 'column' | 'brace' | 'blocking' | 'bridging' | 'hanger' | 'plate' | 'stud' | 'sheathing' | 'header' | 'sill' | 'cap_plate' | 'sole_plate' | 'engineered_lumber' | 'truss' | 'purlin' | 'girt' | 'post' | 'girder';
+export type EntityType =
+  | "wall"
+  | "opening"
+  | "grid"
+  | "dimension"
+  | "framing_member"
+  | "symbol"
+  | "room"
+  | "text_label"
+  | "connector"
+  | "fastener"
+  | "joist"
+  | "rafter"
+  | "beam"
+  | "column"
+  | "brace"
+  | "blocking"
+  | "bridging"
+  | "hanger"
+  | "plate"
+  | "stud"
+  | "sheathing"
+  | "header"
+  | "sill"
+  | "cap_plate"
+  | "sole_plate"
+  | "engineered_lumber"
+  | "truss"
+  | "purlin"
+  | "girt"
+  | "post"
+  | "girder";
 
 export interface WallPolyline extends GeoEntity {
-  type: 'wall';
+  type: "wall";
   points: Point[];
   wallType?: string;
   thickness?: number;
@@ -485,15 +518,15 @@ export interface WallPolyline extends GeoEntity {
 }
 
 export interface Opening extends GeoEntity {
-  type: 'opening';
-  openingType: 'door' | 'window' | 'opening';
+  type: "opening";
+  openingType: "door" | "window" | "opening";
   center: Point;
   width: number; // in drawing units
   height: number; // in drawing units
   properties: {
     mark?: string;
     scheduleRef?: string;
-    swing?: 'left' | 'right' | 'double' | 'sliding';
+    swing?: "left" | "right" | "double" | "sliding";
     rough_opening?: {
       width: number;
       height: number;
@@ -502,8 +535,8 @@ export interface Opening extends GeoEntity {
 }
 
 export interface GridLine extends GeoEntity {
-  type: 'grid';
-  gridType: 'column' | 'row';
+  type: "grid";
+  gridType: "column" | "row";
   label: string; // e.g., "A", "1"
   line: {
     start: Point;
@@ -516,7 +549,7 @@ export interface GridLine extends GeoEntity {
 }
 
 export interface Dimension extends GeoEntity {
-  type: 'dimension';
+  type: "dimension";
   value: number; // in drawing units
   units: string;
   line: {
@@ -525,14 +558,14 @@ export interface Dimension extends GeoEntity {
   };
   textLocation: Point;
   properties: {
-    dimensionType: 'linear' | 'angular' | 'radial';
+    dimensionType: "linear" | "angular" | "radial";
     precision: number;
   };
 }
 
 export interface FramingMember extends GeoEntity {
-  type: 'framing_member';
-  memberType: 'joist' | 'rafter' | 'beam' | 'column' | 'brace';
+  type: "framing_member";
+  memberType: "joist" | "rafter" | "beam" | "column" | "brace";
   centerline: Point[];
   size?: string;
   spacing?: number;
@@ -546,7 +579,7 @@ export interface FramingMember extends GeoEntity {
 }
 
 export interface SymbolRef extends GeoEntity {
-  type: 'symbol';
+  type: "symbol";
   symbolType: string;
   center: Point;
   rotation?: number;
@@ -572,27 +605,27 @@ export interface DrawingAnalysis {
 export interface DrawingFlag {
   type: DrawingFlagType;
   message: string;
-  severity: 'low' | 'medium' | 'high' | 'critical';
+  severity: "low" | "medium" | "high" | "critical";
   pageNumber?: number;
   entityId?: string;
   evidenceBox?: BoundingBox;
   resolved: boolean;
 }
 
-export type DrawingFlagType = 
-  | 'SCALE_NOT_FOUND'
-  | 'INCONSISTENT_SCALE'
-  | 'POOR_IMAGE_QUALITY'
-  | 'OVERLAPPING_ENTITIES'
-  | 'DISCONNECTED_WALLS'
-  | 'MISSING_DIMENSIONS'
-  | 'SYMBOL_NOT_RECOGNIZED'
-  | 'GRID_INCONSISTENT'
-  | 'COORDINATE_MISMATCH'
-  | 'INCONSISTENT_MATERIAL_SPEC'
-  | 'MISSING_WALL_TYPE'
-  | 'MISSING_HEADER_SPEC'
-  | 'MISSING_LOAD_RATING';
+export type DrawingFlagType =
+  | "SCALE_NOT_FOUND"
+  | "INCONSISTENT_SCALE"
+  | "POOR_IMAGE_QUALITY"
+  | "OVERLAPPING_ENTITIES"
+  | "DISCONNECTED_WALLS"
+  | "MISSING_DIMENSIONS"
+  | "SYMBOL_NOT_RECOGNIZED"
+  | "GRID_INCONSISTENT"
+  | "COORDINATE_MISMATCH"
+  | "INCONSISTENT_MATERIAL_SPEC"
+  | "MISSING_WALL_TYPE"
+  | "MISSING_HEADER_SPEC"
+  | "MISSING_LOAD_RATING";
 
 // Enrichment Module Interface
 export interface EnrichmentModule {
@@ -612,8 +645,8 @@ export interface EnrichmentResult {
 
 // Enhanced structural member interfaces
 export interface JoistEntity extends GeoEntity {
-  type: 'joist';
-  joistType: 'floor' | 'ceiling' | 'roof';
+  type: "joist";
+  joistType: "floor" | "ceiling" | "roof";
   size: string;
   spacing: number;
   span: number;
@@ -621,7 +654,7 @@ export interface JoistEntity extends GeoEntity {
     species: string;
     grade: string;
     treatment?: string;
-    engineeredType?: 'I-joist' | 'LVL' | 'LSL' | 'PSL' | 'solid_sawn';
+    engineeredType?: "I-joist" | "LVL" | "LSL" | "PSL" | "solid_sawn";
     hangerType?: string;
     hangerSize?: string;
     blockingSpacing?: number;
@@ -629,15 +662,15 @@ export interface JoistEntity extends GeoEntity {
     bridgingSpacing?: number;
     bearingLength: number;
     cantilever?: number;
-    loadType: 'residential' | 'commercial' | 'industrial';
+    loadType: "residential" | "commercial" | "industrial";
     liveLoad?: number;
     deadLoad?: number;
   };
 }
 
 export interface RafterEntity extends GeoEntity {
-  type: 'rafter';
-  rafterType: 'common' | 'hip' | 'valley' | 'jack' | 'ridge';
+  type: "rafter";
+  rafterType: "common" | "hip" | "valley" | "jack" | "ridge";
   size: string;
   spacing: number;
   span: number;
@@ -645,7 +678,7 @@ export interface RafterEntity extends GeoEntity {
     species: string;
     grade: string;
     treatment?: string;
-    engineeredType?: 'I-joist' | 'LVL' | 'LSL' | 'PSL' | 'solid_sawn';
+    engineeredType?: "I-joist" | "LVL" | "LSL" | "PSL" | "solid_sawn";
     pitch: number;
     overhang: number;
     ridgeBoard?: string;
@@ -656,45 +689,45 @@ export interface RafterEntity extends GeoEntity {
     bearingLength: number;
     birdsCut?: boolean;
     plumbCut?: boolean;
-    loadType: 'snow' | 'wind' | 'seismic' | 'standard';
+    loadType: "snow" | "wind" | "seismic" | "standard";
     snowLoad?: number;
     windLoad?: number;
   };
 }
 
 export interface BeamEntity extends GeoEntity {
-  type: 'beam';
-  beamType: 'header' | 'girder' | 'ridge' | 'collar' | 'tie';
+  type: "beam";
+  beamType: "header" | "girder" | "ridge" | "collar" | "tie";
   size: string;
   span: number;
   properties: {
     species: string;
     grade: string;
     treatment?: string;
-    engineeredType?: 'glulam' | 'LVL' | 'LSL' | 'PSL' | 'solid_sawn' | 'steel';
+    engineeredType?: "glulam" | "LVL" | "LSL" | "PSL" | "solid_sawn" | "steel";
     plyCount?: number;
     bearingLength: number;
     connectionType?: string;
     hangerType?: string;
     hangerSize?: string;
-    loadType: 'point' | 'distributed' | 'uniform';
+    loadType: "point" | "distributed" | "uniform";
     designLoad?: number;
     deflectionLimit?: string;
   };
 }
 
 export interface BlockingEntity extends GeoEntity {
-  type: 'blocking';
-  blockingType: 'solid' | 'cross' | 'metal' | 'composite';
+  type: "blocking";
+  blockingType: "solid" | "cross" | "metal" | "composite";
   size: string;
   spacing: number;
   properties: {
     species: string;
     grade: string;
     treatment?: string;
-    purpose: 'fire' | 'structural' | 'thermal' | 'acoustic';
+    purpose: "fire" | "structural" | "thermal" | "acoustic";
     fireRating?: string;
-    installationMethod: 'between_joists' | 'under_joists' | 'over_joists';
+    installationMethod: "between_joists" | "under_joists" | "over_joists";
     fastenerType: string;
     fastenerSize: string;
     fastenerSpacing: string;
@@ -702,11 +735,11 @@ export interface BlockingEntity extends GeoEntity {
 }
 
 export interface HangerEntity extends GeoEntity {
-  type: 'hanger';
-  hangerType: 'joist_hanger' | 'beam_hanger' | 'post_anchor' | 'strap' | 'tie';
+  type: "hanger";
+  hangerType: "joist_hanger" | "beam_hanger" | "post_anchor" | "strap" | "tie";
   size: string;
   properties: {
-    material: 'galvanized_steel' | 'stainless_steel' | 'plain_steel';
+    material: "galvanized_steel" | "stainless_steel" | "plain_steel";
     loadRating: number;
     memberSize: string;
     fastenerType: string;
@@ -717,4 +750,22 @@ export interface HangerEntity extends GeoEntity {
     model?: string;
     installationNotes?: string;
   };
+}
+
+// Processing diagnostics types
+export interface ProcessingMeta {
+  traceId: string;
+  steps?: Array<{ id: string; status: "ok" | "failed"; elapsedMs?: number; lastError?: string }>;
+}
+
+export interface StepTraceEvent {
+  type: "session_start" | "attempt_start" | "attempt_error" | "attempt_success" | "session_end";
+  stepId?: string;
+  attempt?: number;
+  message?: string;
+  retryable?: boolean;
+  timestamp: string;
+  latencyMs?: number;
+  error?: string;
+  traceId: string;
 }

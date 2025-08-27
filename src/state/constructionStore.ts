@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { createRobustJSONStorage, validateConstructionState } from '../utils/storageUtils';
-import { Project, Takeoff, ProjectDocument, ConstructionStandards } from '../types/construction';
+import { Project, Takeoff, ProjectDocument, ConstructionStandards, StepTraceEvent } from '../types/construction';
 
 interface ConstructionState {
   // Projects
@@ -14,6 +14,9 @@ interface ConstructionState {
   
   // Standards and defaults
   constructionStandards: ConstructionStandards;
+
+  // Processing traces (non-persisted)
+  processingTraces: Record<string, StepTraceEvent[]>;
   
   // Actions
   createProject: (name: string, address: string) => string;
@@ -31,6 +34,10 @@ interface ConstructionState {
   
   setProcessingStatus: (isProcessing: boolean, progress?: number) => void;
   updateConstructionStandards: (standards: Partial<ConstructionStandards>) => void;
+
+  // Trace actions (non-persisted)
+  appendTrace: (documentId: string, event: StepTraceEvent) => void;
+  clearTrace: (documentId: string) => void;
 }
 
 const defaultConstructionStandards: ConstructionStandards = {
@@ -49,12 +56,13 @@ const defaultConstructionStandards: ConstructionStandards = {
 
 export const useConstructionStore = create<ConstructionState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       projects: [],
       currentProject: null,
       isProcessingDocument: false,
       processingProgress: 0,
       constructionStandards: defaultConstructionStandards,
+      processingTraces: {},
 
       createProject: (name: string, address: string) => {
         const id = `project_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
@@ -269,13 +277,24 @@ export const useConstructionStore = create<ConstructionState>()(
           constructionStandards: { ...state.constructionStandards, ...standards },
         }));
       },
+
+      appendTrace: (documentId: string, event: StepTraceEvent) => {
+        const current = get().processingTraces[documentId] || [];
+        set({ processingTraces: { ...get().processingTraces, [documentId]: [...current, event] } });
+      },
+
+      clearTrace: (documentId: string) => {
+        const traces = { ...get().processingTraces };
+        delete traces[documentId];
+        set({ processingTraces: traces });
+      },
     }),
     {
-      name: "construction-storage",
+      name: 'construction-storage',
       version: 2,
-      migrate: async (persistedState: any, fromVersion: number) => {
+      migrate: async (persistedState: any, _fromVersion: number) => {
         try {
-          if (!persistedState || typeof persistedState !== "object") return persistedState;
+          if (!persistedState || typeof persistedState !== 'object') return persistedState;
           const state = { ...persistedState };
           if (Array.isArray(state.projects)) {
             state.projects = state.projects.map((project: any) => {
@@ -300,7 +319,7 @@ export const useConstructionStore = create<ConstructionState>()(
           }
           return state;
         } catch (e) {
-          console.warn("[ConstructionStore] migrate failed, returning original state", e);
+          console.warn('[ConstructionStore] migrate failed, returning original state', e);
           return persistedState;
         }
       },
@@ -313,6 +332,7 @@ export const useConstructionStore = create<ConstructionState>()(
       partialize: (state) => ({
         projects: state.projects,
         constructionStandards: state.constructionStandards,
+        // Note: processingTraces intentionally not persisted
       }),
     }
   )

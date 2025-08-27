@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { View, Text, Pressable, Modal, Switch, FlatList, ScrollView, TextInput, ActivityIndicator } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRoute, RouteProp } from "@react-navigation/native";
+import { useRoute, RouteProp, useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../navigation/AppNavigator";
 import { useConstructionStore } from "../state/constructionStore";
@@ -13,7 +13,8 @@ import { pricingOrchestrator } from "../pricing";
 import PricingSummaryCard from "../components/pricing/PricingSummaryCard";
 import PricingComparisonCard from "../components/pricing/PricingComparisonCard";
 import PricingModal from "../components/pricing/PricingModal";
-import { TakeoffLineItem } from "../types/construction";
+import { TakeoffLineItem, StepTraceEvent } from "../types/construction";
+import { useNetInfo } from "@react-native-community/netinfo";
 
 type TakeoffResultsRouteProp = RouteProp<RootStackParamList, "TakeoffResults">;
 
@@ -77,16 +78,7 @@ const MATERIAL_CATEGORIES: MaterialCategory[] = [
   }
 ];
 
-type FilterType = "all" | "category" | "confidence" | "uom" | "search";
 type SortType = "default" | "quantity" | "confidence" | "material" | "category";
-
-interface FilterState {
-  type: FilterType;
-  category?: string;
-  minConfidence?: number;
-  uom?: string;
-  searchText?: string;
-}
 
 // Enhanced categorization function
 function getCategoryFromScope(scope: string): MaterialCategory {
@@ -101,26 +93,13 @@ function getCategoryFromScope(scope: string): MaterialCategory {
   return MATERIAL_CATEGORIES[MATERIAL_CATEGORIES.length - 1]; // Return "Other"
 }
 
-// Helper to get confidence color
-function getConfidenceColor(confidence: number): string {
-  if (confidence >= 0.8) return "#10B981"; // Green
-  if (confidence >= 0.6) return "#F59E0B"; // Yellow
-  return "#EF4444"; // Red
-}
-
-// Helper to format quantity
-function formatQuantity(qty: number, uom: string): string {
-  if (qty >= 1000) {
-    return `${(qty / 1000).toFixed(1)}K ${uom}`;
-  }
-  return `${qty.toLocaleString()} ${uom}`;
-}
-
 export default function TakeoffResultsScreen() {
   const route = useRoute<TakeoffResultsRouteProp>();
+  const navigation = useNavigation<any>();
   const { takeoffId, projectId } = route.params;
+  const netInfo = useNetInfo();
   
-  const { projects } = useConstructionStore();
+  const { projects, processingTraces } = useConstructionStore();
   const [showExportModal, setShowExportModal] = useState(false);
   const [exportOptions, setExportOptions] = useState<ExportOptions>({
     format: "json",
@@ -140,12 +119,14 @@ export default function TakeoffResultsScreen() {
   const [sortBy, setSortBy] = useState<SortType>("default");
   const [viewMode, setViewMode] = useState<"list" | "grid">("list");
 
-  // Result feedback modal (replaces Alert.alert)
+  // Result feedback modal
   const [showResultModal, setShowResultModal] = useState(false);
   const [resultTitle, setResultTitle] = useState("");
   const [resultMessage, setResultMessage] = useState("");
-  
-  // Pricing state (use individual selectors to avoid object selector churn)
+  const openResult = (t: string, m: string) => { setResultTitle(t); setResultMessage(m); setShowResultModal(true); };
+  const [showTraceModal, setShowTraceModal] = useState(false);
+
+  // Pricing state
   const preferences = useDualPricingStore((s) => s.preferences);
   const selectedComparison = useDualPricingStore((s) => s.selectedComparison);
   const showPricingModal = useDualPricingStore((s) => s.showPricingModal);
@@ -167,11 +148,14 @@ export default function TakeoffResultsScreen() {
   const flagsSafe = Array.isArray(takeoff?.flags) ? takeoff!.flags : [];
   const flagsView = flagsSafe.map((f) => ({ ...f, sheets: Array.isArray(f.sheets) ? f.sheets : [] }));
 
+  // Aggregate recent traces for project documents
+  const projectDocIds = (project?.documents || []).map(d => d.id);
+  const traceEvents: StepTraceEvent[] = projectDocIds.flatMap(id => processingTraces[id] || []).slice(-50);
+
   // Filtered and sorted items
   const filteredAndSortedItems = useMemo(() => {
     let filtered = [...allItems];
 
-    // Apply category filter
     if (selectedCategory !== "all") {
       filtered = filtered.filter(item => {
         const category = getCategoryFromScope(item.context.scope);
@@ -179,17 +163,14 @@ export default function TakeoffResultsScreen() {
       });
     }
 
-    // Apply confidence filter
     if (minConfidence > 0) {
       filtered = filtered.filter(item => item.confidence >= minConfidence);
     }
 
-    // Apply UOM filter
     if (selectedUOM !== "all") {
       filtered = filtered.filter(item => item.uom === selectedUOM);
     }
 
-    // Apply search filter
     if (searchText.trim()) {
       const search = searchText.toLowerCase();
       filtered = filtered.filter(item => 
@@ -200,7 +181,6 @@ export default function TakeoffResultsScreen() {
       );
     }
 
-    // Apply sorting
     switch (sortBy) {
       case "quantity":
         filtered.sort((a, b) => b.qty - a.qty);
@@ -219,20 +199,18 @@ export default function TakeoffResultsScreen() {
         });
         break;
       default:
-        // Keep original order
         break;
     }
 
     return filtered;
   }, [allItems, selectedCategory, minConfidence, selectedUOM, searchText, sortBy]);
 
-  // Get unique UOMs for filter
   const availableUOMs = useMemo(() => {
     const uoms = new Set(allItems.map(item => item.uom));
     return Array.from(uoms).sort();
   }, [allItems]);
 
-  // Guard to avoid double-loads in StrictMode / repeated renders
+  // Guard to avoid double-loads
   const hasLoadedRef = React.useRef<{[id: string]: boolean}>({});
 
   useEffect(() => {
@@ -247,22 +225,15 @@ export default function TakeoffResultsScreen() {
     
     setIsPricingLoading(true);
     try {
-      const comparisons = [];
-      
-      // Get pricing for each line item
-      for (const lineItem of takeoff.lineItems.slice(0, 5)) { // Limit to first 5 for demo
+      const comparisons = [] as any[];
+      for (const lineItem of takeoff.lineItems.slice(0, 5)) {
         try {
           const comparison = await pricingOrchestrator.getDualPricing(lineItem, preferences);
           comparisons.push(comparison);
-        } catch (error) {
-          console.warn(`Failed to get pricing for ${lineItem.itemId}:`, error);
-        }
+        } catch {}
       }
-      
       setComparisons(takeoffId, comparisons);
-    } catch (error) {
-      console.error("Failed to load pricing data:", error);
-    } finally {
+    } catch {} finally {
       setIsPricingLoading(false);
     }
   };
@@ -273,13 +244,9 @@ export default function TakeoffResultsScreen() {
       setIsExporting(true);
       await exportService.exportTakeoff(takeoff, project, exportOptions);
       setShowExportModal(false);
-      setResultTitle("Export Complete");
-      setResultMessage("Takeoff has been exported successfully.");
-      setShowResultModal(true);
+      openResult("Export Complete", "Takeoff has been exported successfully.");
     } catch (error) {
-      setResultTitle("Export Failed");
-      setResultMessage("Failed to export takeoff. Please try again.");
-      setShowResultModal(true);
+      openResult("Export Failed", "Failed to export takeoff. Please try again.");
     } finally {
       setIsExporting(false);
     }
@@ -295,15 +262,33 @@ export default function TakeoffResultsScreen() {
 
   const Header = (
     <>
+      {/* Offline Notice */}
+      {!netInfo.isConnected && (
+        <View className="bg-yellow-50 p-3 mx-4 mt-4 rounded-lg border border-yellow-200">
+          <View className="flex-row items-center">
+            <Ionicons name="cloud-offline" size={18} color="#EAB308" />
+            <Text className="text-yellow-800 font-medium ml-2">Offline</Text>
+          </View>
+          <Text className="text-yellow-700 text-sm mt-1">Reconnect to reprocess or export.</Text>
+        </View>
+      )}
+
       {/* Takeoff Header */}
       <View className="bg-white p-4 border-b border-gray-200">
-        <Text className="text-lg font-semibold text-gray-900 mb-2">Takeoff Results</Text>
-        <View className="flex-row items-center">
-          <Text className="text-sm text-gray-500">
-            {filteredAndSortedItems.length} of {allItems.length} line items
-          </Text>
-          <Text className="text-sm text-gray-400 mx-2">•</Text>
-          <Text className="text-sm text-gray-500">{Math.round(takeoff.confidence * 100)}% confidence</Text>
+        <View className="flex-row justify-between items-center">
+          <View>
+            <Text className="text-lg font-semibold text-gray-900 mb-2">Takeoff Results</Text>
+            <View className="flex-row items-center">
+              <Text className="text-sm text-gray-500">
+                {filteredAndSortedItems.length} of {allItems.length} line items
+              </Text>
+              <Text className="text-sm text-gray-400 mx-2">•</Text>
+              <Text className="text-sm text-gray-500">{Math.round(takeoff.confidence * 100)}% confidence</Text>
+            </View>
+          </View>
+          <Pressable onPress={() => setShowTraceModal(true)} className="px-3 py-2 rounded border border-gray-300">
+            <Text className="text-xs text-gray-700">View processing details</Text>
+          </Pressable>
         </View>
       </View>
 
@@ -382,6 +367,16 @@ export default function TakeoffResultsScreen() {
               </View>
             </View>
           ))}
+
+          {/* Reprocess CTA when warnings or empty */}
+          {(flagsView.some(f => ["PROCESSING_WARNING", "INCOMPLETE_MATERIAL_CAPTURE"].includes((f as any).type)) || allItems.length === 0) && (
+            <Pressable
+              onPress={() => navigation.navigate("ProjectDetails", { projectId })}
+              className="mt-2 bg-gray-900 p-3 rounded-lg items-center"
+            >
+              <Text className="text-white font-medium">Reprocess now</Text>
+            </Pressable>
+          )}
         </View>
       )}
 
@@ -717,6 +712,23 @@ export default function TakeoffResultsScreen() {
             <Text className="text-gray-500 text-center mt-1">
               Takeoff analysis did not generate any line items
             </Text>
+            <View className="flex-row mt-4 space-x-2">
+              <Pressable onPress={() => navigation.navigate("ProjectDetails", { projectId })} className="bg-gray-900 px-4 py-2 rounded-lg">
+                <Text className="text-white font-medium">Reprocess now</Text>
+              </Pressable>
+              {project?.documents?.[0] && (
+                <Pressable
+                  onPress={async () => {
+                    const doc = project.documents[0];
+                    if (!(await Sharing.isAvailableAsync())) return;
+                    await Sharing.shareAsync(doc.uri);
+                  }}
+                  className="bg-blue-500 px-4 py-2 rounded-lg"
+                >
+                  <Text className="text-white font-medium">Open source PDF</Text>
+                </Pressable>
+              )}
+            </View>
           </>
         ) : (
           <>
@@ -1009,6 +1021,39 @@ export default function TakeoffResultsScreen() {
         comparison={selectedComparison}
         title="Pricing Comparison Details"
       />
+
+      {/* Trace Modal */}
+      <Modal visible={showTraceModal} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setShowTraceModal(false)}>
+        <SafeAreaView className="flex-1 bg-white">
+          <View className="flex-row justify-between items-center px-4 py-3 border-b border-gray-200">
+            <Pressable onPress={() => setShowTraceModal(false)}>
+              <Text className="text-blue-500 text-lg">Close</Text>
+            </Pressable>
+            <Text className="text-lg font-semibold">Processing Details</Text>
+            <View style={{ width: 52 }} />
+          </View>
+          <ScrollView className="flex-1 p-4">
+            {traceEvents.length === 0 ? (
+              <View className="bg-gray-50 p-4 rounded-lg border border-gray-200 items-center">
+                <Ionicons name="information-circle-outline" size={32} color="#6B7280" />
+                <Text className="text-gray-600 mt-2">No details available</Text>
+              </View>
+            ) : (
+              traceEvents.map((ev, idx) => (
+                <View key={`${ev.timestamp}-${idx}`} className="mb-2 p-3 rounded-lg border border-gray-200 bg-white">
+                  <Text className="text-xs text-gray-500">{new Date(ev.timestamp).toLocaleString()}</Text>
+                  <Text className="text-gray-900 font-medium mt-1">{ev.type.replace(/_/g, " ")}</Text>
+                  {ev.stepId ? <Text className="text-gray-700">Step: {ev.stepId}</Text> : null}
+                  {typeof ev.attempt === "number" ? <Text className="text-gray-700">Attempt: {ev.attempt}</Text> : null}
+                  {typeof ev.latencyMs === "number" ? <Text className="text-gray-700">Latency: {ev.latencyMs} ms</Text> : null}
+                  {ev.error ? <Text className="text-red-700 mt-1">{ev.error}</Text> : null}
+                  {ev.message ? <Text className="text-gray-700 mt-1">{ev.message}</Text> : null}
+                </View>
+              ))
+            )}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }

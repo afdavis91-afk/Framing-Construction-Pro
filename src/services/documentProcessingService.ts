@@ -5,6 +5,7 @@ import { performanceOptimizationService } from "./performanceOptimizationService
 import { useConstructionStore } from "../state/constructionStore";
 import { ProjectDocument, Takeoff, EnrichmentContext } from "../types/construction";
 import * as FileSystem from "expo-file-system";
+import * as Network from "expo-network";
 
 interface ProcessingStep {
   id: string;
@@ -105,6 +106,14 @@ export class DocumentProcessingService {
       throw new Error("Project or document not found");
     }
 
+    // Connectivity check (friendly early error)
+    try {
+      const net = await Network.getNetworkStateAsync();
+      if (!net.isConnected) {
+        throw new Error("You appear to be offline. Please check your connection and try again.");
+      }
+    } catch {}
+
     const processingErrors: ProcessingError[] = [];
     let currentProgress = 0;
 
@@ -150,19 +159,15 @@ export class DocumentProcessingService {
           onStepError?.(step, processingError);
           
           if (attempt < maxRetries) {
-            console.warn(`[DocumentProcessing] Step ${step.id} failed (attempt ${attempt}/${maxRetries}), retrying...`, lastError);
-            await new Promise(resolve => setTimeout(resolve, retryDelay * attempt));
+            const jitter = 0.7 + Math.random() * 0.7;
+            await new Promise(resolve => setTimeout(resolve, Math.floor(retryDelay * attempt * jitter)));
           } else {
-            console.error(`[DocumentProcessing] Step ${step.id} failed after ${maxRetries} attempts:`, lastError);
-            
             if (enableFallbacks && fallback) {
-              console.log(`[DocumentProcessing] Using fallback for step ${step.id}`);
               const fallbackResult = fallback();
               updateProgress(100, step.weight, stepIndex);
               onStepComplete?.(step, fallbackResult);
               return fallbackResult;
             }
-            
             throw lastError;
           }
         }
@@ -187,9 +192,10 @@ export class DocumentProcessingService {
       );
 
       // Step 2: PDF Analysis (with caching)
+      const fileInfo = await FileSystem.getInfoAsync(document.uri);
       const analysisCacheKey = performanceOptimizationService.generateCacheKey(
         document.uri, 
-        { standards: store.constructionStandards, type: "pdf_analysis" }
+        { standards: store.constructionStandards, type: "pdf_analysis", size: (fileInfo as any)?.size, mtime: (fileInfo as any)?.modificationTime }
       );
       
       const analysisResult = await executeStepWithRetry(
@@ -199,7 +205,6 @@ export class DocumentProcessingService {
           // Check cache first
           const cached = await performanceOptimizationService.getCachedResult(analysisCacheKey);
           if (cached) {
-            console.log("[DocumentProcessing] Using cached PDF analysis");
             return cached;
           }
 
@@ -279,8 +284,8 @@ export class DocumentProcessingService {
                 assumptions: [
                   ...item.assumptions,
                   ...report.validationResults
-                    .filter(vr => !vr.result.passed && vr.result.suggestion)
-                    .map(vr => `Validation: ${vr.result.suggestion}`)
+                    .filter((vr: any) => !vr.result.passed && vr.result.suggestion)
+                    .map((vr: any) => `Validation: ${vr.result.suggestion}`)
                 ]
               };
             }
@@ -288,7 +293,7 @@ export class DocumentProcessingService {
           });
 
           // Collect validation flags
-          const allValidationFlags = validationReports.flatMap(r => r.flags);
+          const allValidationFlags = validationReports.flatMap((r: any) => r.flags);
           
           // Run legacy validation
           updateProgress(70, this.processingSteps[4].weight, 4);
@@ -318,12 +323,12 @@ export class DocumentProcessingService {
           ...validationFlags,
           ...this.createProcessingFlags(processingErrors),
           {
-            type: "PROCESSING_COMPLETE",
-            message: `Document processing completed ${processingErrors.length > 0 ? 'with warnings' : 'successfully'}`,
+            type: "PROCESSING_COMPLETE" as any,
+            message: `Document processing completed ${processingErrors.length > 0 ? "with warnings" : "successfully"}`,
             severity: processingErrors.length > 0 ? "medium" : "low",
             sheets: [],
             resolved: true,
-          }
+          } as any
         ],
         confidence: this.calculateProcessingConfidence(
           analysisResult.confidence, 
@@ -352,10 +357,8 @@ export class DocumentProcessingService {
 
       return takeoffId;
     } catch (error) {
-      console.error("[DocumentProcessing] Processing failed:", error);
-      
       const detailedError = this.createDetailedErrorMessage(error, processingErrors);
-
+      
       store.updateDocument(documentId, { 
         processingStatus: "failed",
         processed: false 
@@ -417,7 +420,7 @@ export class DocumentProcessingService {
    */
   private createProcessingFlags(errors: ProcessingError[]): any[] {
     return errors.map(error => ({
-      type: "PROCESSING_WARNING",
+      type: "PROCESSING_WARNING" as any,
       message: `Step ${error.step} encountered issues: ${error.error.message}`,
       severity: error.retryable ? "medium" : "high",
       sheets: [],

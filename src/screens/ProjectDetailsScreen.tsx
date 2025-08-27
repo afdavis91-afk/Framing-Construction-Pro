@@ -4,17 +4,18 @@ import {
   Text,
   ScrollView,
   Pressable,
-  Alert,
   ActivityIndicator,
+  Modal,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useNavigation, useRoute, RouteProp } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import * as DocumentPicker from "expo-document-picker";
+import { useNetInfo } from "@react-native-community/netinfo";
 import { RootStackParamList } from "../navigation/AppNavigator";
 import { useConstructionStore } from "../state/constructionStore";
-import { ProjectDocument, DocumentType } from "../types/construction";
+import { ProjectDocument, DocumentType, StepTraceEvent } from "../types/construction";
 import { documentProcessingService } from "../services/documentProcessingService";
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
@@ -24,17 +25,23 @@ export default function ProjectDetailsScreen() {
   const navigation = useNavigation<NavigationProp>();
   const route = useRoute<ProjectDetailsRouteProp>();
   const { projectId } = route.params;
+  const netInfo = useNetInfo();
   
   const { 
     projects, 
     setCurrentProject, 
     addDocument, 
     isProcessingDocument,
-    processingProgress 
+    processingProgress,
+    processingTraces,
   } = useConstructionStore();
   
   const [isUploading, setIsUploading] = useState(false);
   const [isGeneratingTakeoff, setIsGeneratingTakeoff] = useState(false);
+  const [showResultModal, setShowResultModal] = useState(false);
+  const [resultTitle, setResultTitle] = useState("");
+  const [resultMessage, setResultMessage] = useState("");
+  const [traceDocId, setTraceDocId] = useState<string | null>(null);
   
   const project = projects.find(p => p.id === projectId);
   
@@ -43,6 +50,12 @@ export default function ProjectDetailsScreen() {
       setCurrentProject(project);
     }
   }, [project, setCurrentProject]);
+
+  const openResult = (title: string, message: string) => {
+    setResultTitle(title);
+    setResultMessage(message);
+    setShowResultModal(true);
+  };
 
   const handleAddDocument = async () => {
     try {
@@ -79,34 +92,28 @@ export default function ProjectDetailsScreen() {
         };
 
         addDocument(projectId, newDocument);
-        
-        Alert.alert(
-          "Document Added",
-          `${asset.name} has been added to the project. You can now process it for takeoff analysis.`
-        );
+        openResult("Document Added", `${asset.name} has been added. You can now process it for takeoff analysis.`);
       }
     } catch (error) {
-      console.error("Error picking document:", error);
-      Alert.alert("Error", "Failed to add document. Please try again.");
+      openResult("Error", "Failed to add document. Please try again.");
     } finally {
       setIsUploading(false);
     }
   };
 
   const handleProcessDocument = async (documentId: string) => {
+    if (!netInfo.isConnected) {
+      openResult("Offline", "You appear to be offline. Reconnect and try again.");
+      return;
+    }
     try {
       await documentProcessingService.processDocument(
         projectId,
         documentId
       );
-      
-      Alert.alert(
-        "Processing Complete",
-        "Document has been analyzed and is ready for takeoff generation."
-      );
+      openResult("Processing Complete", "Document has been analyzed and is ready for takeoff generation.");
     } catch (error) {
-      console.error("Error processing document:", error);
-      Alert.alert("Error", "Failed to process document. Please try again.");
+      openResult("Processing Failed", "Failed to process document. Please view details and try again.");
     }
   };
 
@@ -114,10 +121,12 @@ export default function ProjectDetailsScreen() {
     const processedDocs = project?.documents.filter(d => d.processed) || [];
     
     if (processedDocs.length === 0) {
-      Alert.alert(
-        "No Processed Documents",
-        "Please process at least one document before generating a takeoff."
-      );
+      openResult("No Processed Documents", "Please process at least one document before generating a takeoff.");
+      return;
+    }
+
+    if (!netInfo.isConnected) {
+      openResult("Offline", "You appear to be offline. Reconnect and try again.");
       return;
     }
 
@@ -129,25 +138,17 @@ export default function ProjectDetailsScreen() {
         projectId,
         processedIds
       );
-      const takeoffId = takeoffIds[takeoffIds.length - 1]; // Use the last (summary) takeoff
-      
-      Alert.alert(
-        "Takeoff Generated",
-        "A new takeoff has been created from your processed documents.",
-        [
-          { text: "OK" },
-          {
-            text: "View Takeoff",
-            onPress: () => navigation.navigate("TakeoffResults", { 
-              takeoffId, 
-              projectId 
-            }),
-          },
-        ]
-      );
+      const takeoffId = takeoffIds[takeoffIds.length - 1];
+      openResult("Takeoff Generated", "A new takeoff has been created from your processed documents.");
+      // Offer navigation
+      setTimeout(() => {
+        navigation.navigate("TakeoffResults", { 
+          takeoffId, 
+          projectId 
+        });
+      }, 300);
     } catch (error) {
-      console.error("Error generating takeoff:", error);
-      Alert.alert("Error", "Failed to generate takeoff. Please try again.");
+      openResult("Error", "Failed to generate takeoff. Please try again.");
     } finally {
       setIsGeneratingTakeoff(false);
     }
@@ -248,10 +249,23 @@ export default function ProjectDetailsScreen() {
             <Pressable
               onPress={() => handleProcessDocument(doc.id)}
               className="bg-blue-500 px-3 py-1 rounded mr-2"
+              disabled={!netInfo.isConnected}
             >
               <Text className="text-white text-xs font-medium">Process</Text>
             </Pressable>
           )}
+          {doc.processingStatus === "failed" && (
+            <Pressable
+              onPress={() => handleProcessDocument(doc.id)}
+              className="bg-red-500 px-3 py-1 rounded mr-2"
+              disabled={!netInfo.isConnected}
+            >
+              <Text className="text-white text-xs font-medium">Retry</Text>
+            </Pressable>
+          )}
+          <Pressable onPress={() => setTraceDocId(doc.id)} className="px-2 py-1 rounded border border-gray-300">
+            <Text className="text-xs text-gray-700">View details</Text>
+          </Pressable>
           <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
         </View>
       </View>
@@ -266,9 +280,22 @@ export default function ProjectDetailsScreen() {
     );
   }
 
+  const traceEvents: StepTraceEvent[] = traceDocId ? (processingTraces[traceDocId] || []) : [];
+
   return (
     <SafeAreaView className="flex-1 bg-gray-50">
       <ScrollView className="flex-1" showsVerticalScrollIndicator={false}>
+        {/* Offline Banner */}
+        {!netInfo.isConnected && (
+          <View className="bg-yellow-50 p-3 mx-4 mt-4 rounded-lg border border-yellow-200">
+            <View className="flex-row items-center">
+              <Ionicons name="cloud-offline" size={18} color="#EAB308" />
+              <Text className="text-yellow-800 font-medium ml-2">Offline</Text>
+            </View>
+            <Text className="text-yellow-700 text-sm mt-1">Reconnect to process documents and generate takeoffs.</Text>
+          </View>
+        )}
+
         {/* Project Header */}
         <View className="bg-white p-4 border-b border-gray-200">
           <Text className="text-2xl font-bold text-gray-900 mb-2">
@@ -351,13 +378,17 @@ export default function ProjectDetailsScreen() {
               {project.documents.some(d => d.processingStatus === "pending") && (
                 <Pressable
                   onPress={async () => {
+                    if (!netInfo.isConnected) {
+                      openResult("Offline", "You appear to be offline. Reconnect and try again.");
+                      return;
+                    }
                     try {
                       setIsGeneratingTakeoff(true);
                       const ids = project.documents.map(d => d.id);
                       await documentProcessingService.processMultipleDocuments(projectId, ids);
-                      Alert.alert("Analysis Complete", "All documents have been analyzed.");
+                      openResult("Analysis Complete", "All documents have been analyzed.");
                     } catch (e) {
-                      Alert.alert("Error", "Failed to analyze all PDFs. Please try individually.");
+                      openResult("Error", "Failed to analyze all PDFs. Please try individually.");
                     } finally {
                       setIsGeneratingTakeoff(false);
                     }
@@ -439,6 +470,64 @@ export default function ProjectDetailsScreen() {
           )}
         </View>
       </ScrollView>
+
+      {/* Result Modal */}
+      <Modal
+        visible={showResultModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowResultModal(false)}
+      >
+        <View className="flex-1 items-center justify-center bg-black/40">
+          <View className="bg-white mx-8 p-4 rounded-xl w-11/12">
+            <Text className="text-lg font-semibold text-gray-900">{resultTitle}</Text>
+            <Text className="text-gray-700 mt-2">{resultMessage}</Text>
+            <View className="flex-row justify-end mt-4">
+              <Pressable onPress={() => setShowResultModal(false)} className="px-4 py-2">
+                <Text className="text-blue-600 font-medium">OK</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Trace Details Modal */}
+      <Modal
+        visible={traceDocId !== null}
+        animationType="slide"
+        onRequestClose={() => setTraceDocId(null)}
+        presentationStyle="pageSheet"
+      >
+        <SafeAreaView className="flex-1 bg-white">
+          <View className="flex-row justify-between items-center px-4 py-3 border-b border-gray-200">
+            <Pressable onPress={() => setTraceDocId(null)}>
+              <Text className="text-blue-500 text-lg">Close</Text>
+            </Pressable>
+            <Text className="text-lg font-semibold">Processing Details</Text>
+            <View style={{ width: 52 }} />
+          </View>
+          <ScrollView className="flex-1 p-4">
+            {traceEvents.length === 0 ? (
+              <View className="bg-gray-50 p-4 rounded-lg border border-gray-200 items-center">
+                <Ionicons name="information-circle-outline" size={32} color="#6B7280" />
+                <Text className="text-gray-600 mt-2">No details available yet</Text>
+              </View>
+            ) : (
+              traceEvents.map((ev, idx) => (
+                <View key={`${ev.timestamp}-${idx}`} className="mb-2 p-3 rounded-lg border border-gray-200 bg-white">
+                  <Text className="text-xs text-gray-500">{new Date(ev.timestamp).toLocaleString()}</Text>
+                  <Text className="text-gray-900 font-medium mt-1">{ev.type.replace(/_/g, " ")}</Text>
+                  {ev.stepId ? <Text className="text-gray-700">Step: {ev.stepId}</Text> : null}
+                  {typeof ev.attempt === "number" ? <Text className="text-gray-700">Attempt: {ev.attempt}</Text> : null}
+                  {typeof ev.latencyMs === "number" ? <Text className="text-gray-700">Latency: {ev.latencyMs} ms</Text> : null}
+                  {ev.error ? <Text className="text-red-700 mt-1">{ev.error}</Text> : null}
+                  {ev.message ? <Text className="text-gray-700 mt-1">{ev.message}</Text> : null}
+                </View>
+              ))
+            )}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }
