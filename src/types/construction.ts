@@ -75,6 +75,12 @@ export interface TakeoffLineItem {
   tIntersectionStuds?: number;
   openingSubtractions?: number;
   nailingSchedule?: FastenerSchedule;
+  // Audit trail reference for inference ledger metadata
+  auditRef?: {
+    decisionId: string;
+    evidenceIds: string[];
+    assumptionIds: string[];
+  };
 }
 
 export type UnitOfMeasure = "EA" | "LF" | "SF" | "BF" | "LBS";

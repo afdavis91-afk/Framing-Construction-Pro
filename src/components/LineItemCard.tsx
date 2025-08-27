@@ -2,15 +2,18 @@ import React, { useState } from "react";
 import { View, Text, Pressable } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { TakeoffLineItem, ProjectDocument } from "../types/construction";
+import { enableAuditTrail } from "../pipeline/featureFlags";
 
 export default function LineItemCard({
   item,
   documentsById,
   onOpenEvidence,
+  onAuditPress,
 }: {
   item: TakeoffLineItem;
   documentsById: Record<string, ProjectDocument>;
   onOpenEvidence?: (docId: string, page?: number) => void;
+  onAuditPress?: (item: TakeoffLineItem) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -230,11 +233,24 @@ export default function LineItemCard({
           )}
 
           {/* Confidence note */}
-          <View className={`self-start px-2 py-1 rounded-full ${confidenceBadgeBg}`}>
-            <Text className={`text-xs ${confidenceBadgeText}`}>
-              Model confidence {Math.round(item.confidence * 100)}%
-              {item.enrichmentData?.confidenceBoost ? " (enhanced)" : ""}
-            </Text>
+          <View className="flex-row items-center justify-between">
+            <View className={`px-2 py-1 rounded-full ${confidenceBadgeBg}`}>
+              <Text className={`text-xs ${confidenceBadgeText}`}>
+                Model confidence {Math.round(item.confidence * 100)}%
+                {item.enrichmentData?.confidenceBoost ? " (enhanced)" : ""}
+              </Text>
+            </View>
+
+            {/* Audit Button */}
+            {enableAuditTrail() && item.auditRef && onAuditPress && (
+              <Pressable
+                onPress={() => onAuditPress(item)}
+                className="flex-row items-center px-3 py-2 rounded-lg border border-blue-300 bg-blue-50"
+              >
+                <Ionicons name="analytics-outline" size={16} color="#3B82F6" />
+                <Text className="text-xs text-blue-600 ml-1 font-medium">Audit</Text>
+              </Pressable>
+            )}
           </View>
         </View>
       )}

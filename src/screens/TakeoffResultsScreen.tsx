@@ -16,6 +16,9 @@ import PricingComparisonCard from "../components/pricing/PricingComparisonCard";
 import PricingModal from "../components/pricing/PricingModal";
 import { TakeoffLineItem, StepTraceEvent } from "../types/construction";
 import { useNetInfo } from "@react-native-community/netinfo";
+import { enableAuditTrail } from "../pipeline/featureFlags";
+import { getAuditBundle, AuditBundle } from "../pipeline/audit/provider";
+import AuditDrawer from "../components/AuditDrawer";
 
 type TakeoffResultsRouteProp = RouteProp<RootStackParamList, "TakeoffResults">;
 
@@ -131,6 +134,10 @@ export default function TakeoffResultsScreen() {
   const openResult = (t: string, m: string) => { setResultTitle(t); setResultMessage(m); setShowResultModal(true); };
    const [showTraceModal, setShowTraceModal] = useState(false);
    const [showDecisionsModal, setShowDecisionsModal] = useState(false);
+
+  // Audit drawer state
+  const [showAuditDrawer, setShowAuditDrawer] = useState(false);
+  const [selectedAuditBundle, setSelectedAuditBundle] = useState<AuditBundle | null>(null);
 
 
   // Pricing state
@@ -312,6 +319,22 @@ export default function TakeoffResultsScreen() {
        if (idx >= 0) setFieldByPath(items[idx] as any, decision.field, decision.from);
      });
      updateTakeoff(takeoffId, { lineItems: items, decisions: [] });
+   };
+
+   // Handle audit button press
+   const handleAuditPress = async (item: TakeoffLineItem) => {
+     if (!item.auditRef) return;
+     
+     try {
+       // Use takeoffId as runId for now - in a real implementation this would come from the takeoff metadata
+       const auditBundle = await getAuditBundle(takeoffId, item.auditRef.decisionId);
+       if (auditBundle) {
+         setSelectedAuditBundle(auditBundle);
+         setShowAuditDrawer(true);
+       }
+     } catch (error) {
+       console.error("Failed to load audit bundle:", error);
+     }
    };
 
 
@@ -897,6 +920,7 @@ export default function TakeoffResultsScreen() {
                 if (!(await Sharing.isAvailableAsync())) return;
                 await Sharing.shareAsync(doc.uri);
               }}
+              onAuditPress={handleAuditPress}
             />
           </View>
         )}
@@ -1200,9 +1224,19 @@ export default function TakeoffResultsScreen() {
                ))
              )}
            </ScrollView>
-         </SafeAreaView>
-       </Modal>
+          </SafeAreaView>
+        </Modal>
 
-    </SafeAreaView>
-  );
-}
+        {/* Audit Drawer */}
+        <AuditDrawer
+          visible={showAuditDrawer}
+          onClose={() => {
+            setShowAuditDrawer(false);
+            setSelectedAuditBundle(null);
+          }}
+          auditBundle={selectedAuditBundle}
+        />
+
+     </SafeAreaView>
+   );
+ }
