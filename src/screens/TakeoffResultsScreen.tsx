@@ -165,6 +165,7 @@ export default function TakeoffResultsScreen() {
     ? ((takeoff as any).takeoff as any[])
     : [];
   const flagsSafe = Array.isArray(takeoff?.flags) ? takeoff!.flags : [];
+  const flagsView = flagsSafe.map((f) => ({ ...f, sheets: Array.isArray(f.sheets) ? f.sheets : [] }));
 
   // Filtered and sorted items
   const filteredAndSortedItems = useMemo(() => {
@@ -307,10 +308,10 @@ export default function TakeoffResultsScreen() {
       </View>
 
       {/* Flags Section */}
-      {flagsSafe.length > 0 && (
+      {flagsView.length > 0 && (
         <View className="p-4">
           <Text className="text-lg font-semibold text-gray-900 mb-3">Flags & Issues</Text>
-           {flagsSafe.map((flag, index) => (
+           {flagsView.map((flag, index) => (
             <View 
               key={index}
               className={`p-3 rounded-lg mb-2 border ${
@@ -364,7 +365,7 @@ export default function TakeoffResultsScreen() {
                   }`}>
                     {flag.message}
                   </Text>
-                  {flag.sheets.length > 0 && (
+                  {Array.isArray(flag.sheets) && flag.sheets.length > 0 && (
                     <Text className={`text-xs mt-1 ${
                       flag.severity === "critical" 
                         ? "text-red-600"
@@ -374,7 +375,7 @@ export default function TakeoffResultsScreen() {
                         ? "text-yellow-600"
                         : "text-blue-600"
                     }`}>
-                      Sheets: {flag.sheets.join(", ")}
+                      Sheets: {(flag.sheets || []).join(", ")}
                     </Text>
                   )}
                 </View>

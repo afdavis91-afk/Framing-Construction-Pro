@@ -268,7 +268,7 @@ export class ExportService {
       takeoff.flags.forEach((flag, index) => {
         lines.push(`\n${index + 1}. ${flag.type.replace(/_/g, " ")} (${flag.severity.toUpperCase()})`);
         lines.push(`   ${flag.message}`);
-        if (flag.sheets.length > 0) {
+        if (Array.isArray(flag.sheets) && flag.sheets.length > 0) {
           lines.push(`   Sheets: ${flag.sheets.join(", ")}`);
         }
       });
@@ -743,7 +743,7 @@ export class ExportService {
                 <div class="flag-item">
                     <strong>${flag.type.replace(/_/g, " ")} (${flag.severity.toUpperCase()})</strong><br>
                     ${flag.message}<br>
-                    ${flag.sheets.length > 0 ? `<small>Sheets: ${flag.sheets.join(", ")}</small>` : ""}
+                    ${Array.isArray(flag.sheets) && flag.sheets.length > 0 ? `<small>Sheets: ${flag.sheets.join(", ")}</small>` : ""}
                 </div>
             `).join("")}
         </div>`;

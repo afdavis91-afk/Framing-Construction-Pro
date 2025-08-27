@@ -321,6 +321,7 @@ export class DocumentProcessingService {
             type: "PROCESSING_COMPLETE",
             message: `Document processing completed ${processingErrors.length > 0 ? 'with warnings' : 'successfully'}`,
             severity: processingErrors.length > 0 ? "medium" : "low",
+            sheets: [],
             resolved: true,
           }
         ],
@@ -419,6 +420,7 @@ export class DocumentProcessingService {
       type: "PROCESSING_WARNING",
       message: `Step ${error.step} encountered issues: ${error.error.message}`,
       severity: error.retryable ? "medium" : "high",
+      sheets: [],
       resolved: false,
     }));
   }

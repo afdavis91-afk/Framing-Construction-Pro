@@ -144,7 +144,7 @@ export class MaterialValidationService {
             type: this.getFlagTypeFromCategory(rule.category),
             message: result.message || `${rule.name}: Validation failed`,
             severity: rule.severity,
-            sheets: [item.context.sheetRef],
+            sheets: item.context.sheetRef ? [item.context.sheetRef] : [],
             resolved: false
           });
         }
