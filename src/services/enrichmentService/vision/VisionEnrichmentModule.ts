@@ -8,6 +8,9 @@ import {
 } from "../../../types/construction";
 import { visionClient } from "./VisionClient";
 import { buildSystemPolicy } from "./buildSystemPolicy";
+
+// Pipeline integration imports
+import { appendEvidence, appendFlag, type MaybeCtx } from "../../../pipeline";
 import {
   promptForHeaderSchedule,
   promptForWallLegend,
@@ -38,7 +41,8 @@ export class VisionEnrichmentModule implements EnrichmentModule {
   async process(
     lineItems: TakeoffLineItem[],
     context: EnrichmentContext,
-    onProgress?: (progress: number) => void
+    onProgress?: (progress: number) => void,
+    pipelineContext?: MaybeCtx
   ): Promise<EnrichmentResult> {
     // Check if vision analysis is enabled in settings
     let enableVision = true;
@@ -69,6 +73,30 @@ export class VisionEnrichmentModule implements EnrichmentModule {
       return { enrichedLineItems: enriched, flags, confidence: 0 };
     }
 
+    // Append vision task evidence to ledger if available
+    if (pipelineContext?.ledger) {
+      appendEvidence(pipelineContext, {
+        type: "image",
+        source: {
+          documentId: context.projectDocuments?.[0]?.id || "unknown",
+          pageNumber: 1,
+          extractor: "VisionEnrichmentModule",
+          confidence: 0.8,
+        },
+        content: {
+          visionTasksCount: visionTasks.length,
+          taskTypes: visionTasks.map(t => t.type),
+          totalTasks: visionTasks.length,
+        },
+        metadata: {
+          contentType: "vision_tasks",
+          moduleType: "vision_enrichment",
+        },
+        timestamp: new Date().toISOString(),
+        version: "1.0",
+      });
+    }
+
     onProgress?.(20);
 
     // Step 2: Process vision tasks with concurrency control
@@ -81,6 +109,30 @@ export class VisionEnrichmentModule implements EnrichmentModule {
       const enhancedItem = this.applyVisionResult(result, enriched);
       if (enhancedItem) {
         enhanced++;
+      }
+
+      // Append vision result evidence to ledger if available
+      if (pipelineContext?.ledger) {
+        appendEvidence(pipelineContext, {
+          type: "image",
+          source: {
+            documentId: context.projectDocuments?.[0]?.id || "unknown",
+            pageNumber: 1,
+            extractor: "VisionEnrichmentModule",
+            confidence: result.confidence || 0.7,
+          },
+          content: {
+            visionResult: result,
+            enhanced: !!enhancedItem,
+            taskType: result.taskType,
+          },
+          metadata: {
+            contentType: "vision_result",
+            moduleType: "vision_enrichment",
+          },
+          timestamp: new Date().toISOString(),
+          version: "1.0",
+        });
       }
     }
 

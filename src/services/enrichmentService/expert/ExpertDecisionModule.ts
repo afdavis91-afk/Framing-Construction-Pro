@@ -1,5 +1,8 @@
 import { TakeoffLineItem, DecisionRecord, TakeoffFlag, EnrichmentContext, EvidenceReference } from "../../../types/construction";
 
+// Pipeline integration imports
+import { appendDecision, appendFlag, type MaybeCtx } from "../../../pipeline";
+
 export interface ExpertDecisionResult {
   updatedItems: TakeoffLineItem[];
   decisions: DecisionRecord[];
@@ -10,7 +13,8 @@ export interface ExpertDecisionResult {
 export async function runExpertDecisions(
   lineItems: TakeoffLineItem[],
   context: EnrichmentContext,
-  minConfidence: number
+  minConfidence: number,
+  pipelineContext?: MaybeCtx
 ): Promise<ExpertDecisionResult> {
   const updated: TakeoffLineItem[] = lineItems.map((it) => ({ ...it, material: { ...it.material }, context: { ...it.context }, assumptions: [...it.assumptions] }));
   const decisions: DecisionRecord[] = [];
@@ -34,6 +38,24 @@ export async function runExpertDecisions(
       refs,
     };
     decisions.push(rec);
+
+    // Append decision to ledger if available
+    if (pipelineContext?.ledger) {
+      appendDecision(pipelineContext, {
+        topic: `expert_decision_${field}`,
+        selectedValue: toVal,
+        selectedInferenceId: "",
+        competingInferences: [],
+        justification: `Expert decision: ${rationale}`,
+        policyUsed: {
+          thresholds: { minConfidence },
+          tiebreakers: ["expert_rules"],
+          appliedRules: ["expert_decision"],
+        },
+        timestamp: new Date().toISOString(),
+        stage: "expert_decision",
+      });
+    }
 
     flags.push({
       type: "ASSUMPTION",

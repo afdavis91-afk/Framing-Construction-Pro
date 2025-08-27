@@ -25,3 +25,13 @@ export { ConflictResolver, ConflictResolutionResult, ConflictCandidate } from '.
 
 // Default policy configuration
 export { default as defaultPolicy } from './config/defaultPolicy.json';
+
+// Integration utilities
+export { featureFlags, useNewLedger, enableAuditTrail } from './featureFlags';
+export { loadPolicy, loadDefaultPolicy, policyFromSettings } from './policy';
+export { Ledger } from './ledger';
+export { createContext, appendEvidence, appendInference, appendDecision, appendFlag, type MaybeCtx, type SimplePipeCtx } from './context';
+export { saveLedger, loadLedger, deleteLedger, listLedgerKeys } from './storageUtils';
+
+// Re-export types for convenience
+export type { Evidence, Assumption, Inference, Decision, Flag, Policy, PipeCtx } from './types';

@@ -4,6 +4,9 @@ import { Takeoff, Project, TakeoffLineItem } from "../types/construction";
 import { useConstructionStore } from "../state/constructionStore";
 import { PricingComparison } from "../pricing/types";
 
+// Pipeline integration imports
+import { enableAuditTrail, loadLedger } from "../pipeline";
+
 export interface ExportOptions {
   format: "json" | "csv" | "summary" | "pricing_comparison" | "excel" | "pdf_report" | "material_list" | "validation_report";
   includeEvidence: boolean;
@@ -914,6 +917,53 @@ export class ExportService {
         console.warn("Failed to clean up temporary file:", error);
       }
     }, 5000);
+  }
+
+  /**
+   * Export ledger JSON for audit trail
+   */
+  async exportLedgerJSON(docId: string, runId: string): Promise<string | null> {
+    if (!enableAuditTrail()) {
+      console.log("Audit trail export disabled");
+      return null;
+    }
+
+    try {
+      const ledger = await loadLedger(docId, runId);
+      if (!ledger) {
+        console.log(`No ledger found for docId: ${docId}, runId: ${runId}`);
+        return null;
+      }
+
+      const ledgerJson = ledger.toJSON();
+      const filename = `ledger_${docId}_${runId}.json`;
+      
+      const fileUri = `${FileSystem.documentDirectory}${filename}`;
+      await FileSystem.writeAsStringAsync(fileUri, JSON.stringify(ledgerJson, null, 2), {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(fileUri, {
+          mimeType: "application/json",
+          dialogTitle: `Export Ledger - ${docId}`,
+        });
+      }
+
+      // Clean up
+      setTimeout(async () => {
+        try {
+          await FileSystem.deleteAsync(fileUri, { idempotent: true });
+        } catch (error) {
+          console.warn("Failed to clean up temporary file:", error);
+        }
+      }, 5000);
+
+      return fileUri;
+    } catch (error) {
+      console.error("Failed to export ledger:", error);
+      return null;
+    }
   }
 }
 

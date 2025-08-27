@@ -16,12 +16,16 @@ import {
 import { drawingUnderstandingService } from "./drawingUnderstandingService";
 import { VisionEnrichmentModule } from "./enrichmentService/vision";
 
+// Pipeline integration imports
+import { appendEvidence, appendInference, appendFlag, type MaybeCtx } from "../pipeline";
+
 export interface EnrichmentModule {
   name: string;
   process(
     lineItems: TakeoffLineItem[],
     context: EnrichmentContext,
-    onProgress?: (progress: number) => void
+    onProgress?: (progress: number) => void,
+    pipelineContext?: any // Optional pipeline context for ledger integration
   ): Promise<EnrichmentResult>;
 }
 
@@ -65,7 +69,8 @@ export class EnrichmentService {
   async enrichAnalysis(
     lineItems: TakeoffLineItem[],
     context: EnrichmentContext,
-    onProgress?: (progress: number) => void
+    onProgress?: (progress: number) => void,
+    pipelineContext?: any // Optional pipeline context for ledger integration
   ): Promise<EnrichmentResult> {
     let enrichedItems = [...lineItems];
     const allFlags: TakeoffFlag[] = [];
@@ -104,6 +109,31 @@ export class EnrichmentService {
         enrichedItems = result.enrichedLineItems;
         allFlags.push(...result.flags);
         totalConfidenceBoost += result.confidence;
+
+        // Append enrichment evidence to ledger if available
+        if (pipelineContext?.ledger) {
+          appendEvidence(pipelineContext, {
+            type: "text",
+            source: {
+              documentId: context.projectDocuments?.[0]?.id || "unknown",
+              pageNumber: 1,
+              extractor: `enrichment_${module.name}`,
+              confidence: 0.8,
+            },
+            content: {
+              moduleName: module.name,
+              enrichedItemsCount: result.enrichedLineItems.length,
+              flagsGenerated: result.flags.length,
+              confidenceBoost: result.confidence,
+            },
+            metadata: {
+              contentType: "enrichment_result",
+              moduleType: "enrichment",
+            },
+            timestamp: new Date().toISOString(),
+            version: "1.0",
+          });
+        }
       } catch (error) {
         allFlags.push({
           type: "ASSUMPTION",
@@ -129,6 +159,26 @@ export class EnrichmentService {
     });
 
     onProgress?.(100);
+
+    // Append final enrichment result to ledger if available
+    if (pipelineContext?.ledger) {
+      appendInference(pipelineContext, {
+        topic: "enrichment_complete",
+        value: {
+          totalItems: finalItems.length,
+          totalFlags: allFlags.length,
+          confidenceBoost: totalConfidenceBoost / totalModules,
+        },
+        confidence: 0.9,
+        method: "enrichment_pipeline",
+        usedEvidence: [],
+        usedAssumptions: [],
+        explanation: `Enrichment completed with ${finalItems.length} items and ${allFlags.length} flags`,
+        alternatives: [],
+        timestamp: new Date().toISOString(),
+        stage: "enrichment",
+      });
+    }
 
     return {
       enrichedLineItems: finalItems,

@@ -1,26 +1,29 @@
  import * as FileSystem from "expo-file-system";
- import { getAnthropicClient } from "../api/anthropic";
- import { RobustJSONParser } from "../utils/jsonParser";
- import {
-   TakeoffLineItem,
-   TakeoffFlag,
-   ConstructionStandards,
-   WasteRules,
-   ProjectDocument,
-   EnrichmentContext,
-   FlagType,
-   FlagSeverity,
-   ConnectorSchedule,
-   FastenerSchedule,
-   WallType,
-   ProjectInfo,
-   // Add missing imports for new systems
-   JoistSystem,
-   RoofFraming,
-   SheathingSystem,
- } from "../types/construction";
- import { enrichmentService } from "./enrichmentService";
- import { normalizeLevel } from "../utils/levels";
+import { getAnthropicClient } from "../api/anthropic";
+import { RobustJSONParser } from "../utils/jsonParser";
+import {
+  TakeoffLineItem,
+  TakeoffFlag,
+  ConstructionStandards,
+  WasteRules,
+  ProjectDocument,
+  EnrichmentContext,
+  FlagType,
+  FlagSeverity,
+  ConnectorSchedule,
+  FastenerSchedule,
+  WallType,
+  ProjectInfo,
+  // Add missing imports for new systems
+  JoistSystem,
+  RoofFraming,
+  SheathingSystem,
+} from "../types/construction";
+import { enrichmentService } from "./enrichmentService";
+import { normalizeLevel } from "../utils/levels";
+
+// Pipeline integration imports
+import { useNewLedger, loadPolicy, Ledger, createContext, appendEvidence, appendInference, appendFlag, type MaybeCtx } from "../pipeline";
 
 
 export interface PDFAnalysisResult {
@@ -53,6 +56,18 @@ export class PDFAnalysisService {
   ): Promise<PDFAnalysisResult> {
     try {
       onProgress?.(5);
+
+      // Initialize ledger if feature flag is enabled
+      let ctx: MaybeCtx = undefined;
+      if (useNewLedger()) {
+        const runId = crypto.randomUUID?.() ?? String(Date.now());
+        const policy = loadPolicy({ projectOverrides: undefined });
+        const ledger = new Ledger({ policyId: policy.id, runId, docId: document.id });
+        ctx = createContext(policy, ledger, { docId: document.id });
+        
+        // Log ledger initialization
+        console.log(`[PDFAnalysisService] Ledger initialized for document ${document.id}, run ${runId}`);
+      }
 
       // Read the PDF file as base64
       const base64Data = await FileSystem.readAsStringAsync(document.uri, {
@@ -115,6 +130,31 @@ export class PDFAnalysisService {
         return acc;
       }, "");
 
+      // Append evidence for extracted text
+      if (ctx?.ledger) {
+        appendEvidence(ctx, {
+          type: "text",
+          source: {
+            documentId: document.id,
+            pageNumber: 1,
+            extractor: "pdfAnalysisService",
+            confidence: 0.9,
+          },
+          content: {
+            text: aiText.substring(0, 1000) + (aiText.length > 1000 ? "..." : ""), // Truncate for storage
+            fullLength: aiText.length,
+            extractedAt: new Date().toISOString(),
+          },
+          metadata: {
+            contentType: "ai_extracted_text",
+            model: "claude-sonnet-4-20250514",
+            language: "en",
+          },
+          timestamp: new Date().toISOString(),
+          version: "1.0",
+        });
+      }
+
       onProgress?.(70);
 
       // Monitor response length and warn if potentially truncated
@@ -132,7 +172,63 @@ export class PDFAnalysisService {
       // Parse the response robustly
       const baselineResult = this.parseAnalysisResponse(aiText);
 
+      // Append evidence for baseline parse result
+      if (ctx?.ledger) {
+        appendEvidence(ctx, {
+          type: "table",
+          source: {
+            documentId: document.id,
+            pageNumber: 1,
+            extractor: "pdfAnalysisService",
+            confidence: 0.85,
+          },
+          content: {
+            parseResult: baselineResult,
+            lineItemCount: baselineResult.lineItems?.length || 0,
+            flagCount: baselineResult.flags?.length || 0,
+            confidence: baselineResult.confidence,
+          },
+          metadata: {
+            contentType: "baseline_parse_result",
+            parser: "RobustJSONParser",
+            timestamp: new Date().toISOString(),
+          },
+          timestamp: new Date().toISOString(),
+          version: "1.0",
+        });
+      }
+
       onProgress?.(80);
+
+      // Generate inferences for baseline parse
+      if (ctx?.ledger && baselineResult.lineItems) {
+        for (const lineItem of baselineResult.lineItems) {
+          appendInference(ctx, {
+            topic: "baseline_parse",
+            value: lineItem,
+            confidence: baselineResult.confidence || 0.7,
+            method: "rule",
+            usedEvidence: [], // Will be filled when we track evidence IDs
+            usedAssumptions: [],
+            explanation: `Baseline parse inference for ${lineItem.context?.scope || 'unknown'} item`,
+            alternatives: [],
+            timestamp: new Date().toISOString(),
+            stage: "baseline_parse",
+          });
+        }
+        
+        // Add flag for legacy path
+        appendFlag(ctx, {
+          type: "MISSING_INFO",
+          severity: "low",
+          message: "Legacy inference recorded without resolver",
+          topic: "baseline_parse",
+          evidenceIds: [],
+          assumptionIds: [],
+          inferenceIds: [],
+          timestamp: new Date().toISOString(),
+        });
+      }
 
       // Apply enrichment if we have project documents
       if (projectDocuments && projectDocuments.length > 1) {
@@ -145,7 +241,8 @@ export class PDFAnalysisService {
         const enrichmentResult = await enrichmentService.enrichAnalysis(
           baselineResult.lineItems,
           enrichmentContext,
-          (progress) => onProgress?.(80 + progress * 0.15)
+          (progress) => onProgress?.(80 + progress * 0.15),
+          ctx // Pass context for ledger integration
         );
 
         // Merge enrichment results back into baseline
@@ -157,10 +254,34 @@ export class PDFAnalysisService {
         };
 
         onProgress?.(100);
+
+        // Persist ledger if available
+        if (ctx?.ledger) {
+          try {
+            const { saveLedger } = await import("../pipeline");
+            await saveLedger(ctx.ledger.getInferenceLedger(), document.id, ctx.ledger.getInferenceLedger().runId);
+            console.log(`[PDFAnalysisService] Ledger persisted for document ${document.id}`);
+          } catch (error) {
+            console.warn("Failed to persist ledger:", error);
+          }
+        }
+
         return enrichedAnalysis;
       }
 
       onProgress?.(100);
+
+      // Persist ledger if available
+      if (ctx?.ledger) {
+        try {
+          const { saveLedger } = await import("../pipeline");
+          await saveLedger(ctx.ledger.getInferenceLedger(), document.id, ctx.ledger.getInferenceLedger().runId);
+          console.log(`[PDFAnalysisService] Ledger persisted for document ${document.id}`);
+        } catch (error) {
+          console.warn("Failed to persist ledger:", error);
+        }
+      }
+
       return baselineResult;
     } catch (e) {
       // Friendly fallback with flags
