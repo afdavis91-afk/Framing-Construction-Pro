@@ -1,10 +1,69 @@
 import { PDFAnalysisService } from "./pdfAnalysisService";
 import { drawingUnderstandingService } from "./drawingUnderstandingService";
+import { materialValidationService } from "./materialValidationService";
+import { performanceOptimizationService } from "./performanceOptimizationService";
 import { useConstructionStore } from "../state/constructionStore";
 import { ProjectDocument, Takeoff, EnrichmentContext } from "../types/construction";
+import * as FileSystem from "expo-file-system";
+
+interface ProcessingStep {
+  id: string;
+  name: string;
+  description: string;
+  weight: number; // Percentage of total progress
+}
+
+interface ProcessingError {
+  step: string;
+  error: Error;
+  timestamp: Date;
+  retryable: boolean;
+}
+
+interface ProcessingOptions {
+  maxRetries?: number;
+  retryDelay?: number;
+  enableFallbacks?: boolean;
+  skipGeometricAnalysis?: boolean;
+  onStepStart?: (step: ProcessingStep) => void;
+  onStepComplete?: (step: ProcessingStep, result: any) => void;
+  onStepError?: (step: ProcessingStep, error: ProcessingError) => void;
+}
 
 export class DocumentProcessingService {
   private analysisService: PDFAnalysisService;
+  private processingSteps: ProcessingStep[] = [
+    {
+      id: "validation",
+      name: "Document Validation",
+      description: "Validating document format and accessibility",
+      weight: 5
+    },
+    {
+      id: "pdf_analysis",
+      name: "PDF Analysis",
+      description: "Extracting text and analyzing document structure",
+      weight: 40
+    },
+    {
+      id: "geometric_analysis",
+      name: "Geometric Analysis",
+      description: "Analyzing drawings and extracting geometric entities",
+      weight: 30
+    },
+    {
+      id: "data_merging",
+      name: "Data Integration",
+      description: "Merging text analysis with geometric data",
+      weight: 15
+    },
+    {
+      id: "validation_checks",
+      name: "Quality Validation",
+      description: "Validating material capture completeness and specifications",
+      weight: 10
+    }
+  ];
 
   constructor() {
     this.analysisService = new PDFAnalysisService({
@@ -26,7 +85,18 @@ export class DocumentProcessingService {
     projectId: string,
     documentId: string,
     onProgress?: (progress: number) => void,
+    options: ProcessingOptions = {}
   ): Promise<string> {
+    const {
+      maxRetries = 3,
+      retryDelay = 1000,
+      enableFallbacks = true,
+      skipGeometricAnalysis = false,
+      onStepStart,
+      onStepComplete,
+      onStepError
+    } = options;
+
     const store = useConstructionStore.getState();
     const project = store.projects.find((p) => p.id === projectId);
     const document = project?.documents.find((d) => d.id === documentId);
@@ -35,83 +105,208 @@ export class DocumentProcessingService {
       throw new Error("Project or document not found");
     }
 
+    const processingErrors: ProcessingError[] = [];
+    let currentProgress = 0;
+
+    const updateProgress = (stepProgress: number, stepWeight: number, stepIndex: number) => {
+      const previousStepsWeight = this.processingSteps
+        .slice(0, stepIndex)
+        .reduce((sum, step) => sum + step.weight, 0);
+      
+      const totalProgress = previousStepsWeight + (stepProgress * stepWeight / 100);
+      currentProgress = Math.min(100, totalProgress);
+      onProgress?.(currentProgress);
+      store.setProcessingStatus(true, currentProgress);
+    };
+
+    const executeStepWithRetry = async <T>(
+      step: ProcessingStep,
+      stepIndex: number,
+      operation: () => Promise<T>,
+      fallback?: () => T
+    ): Promise<T> => {
+      onStepStart?.(step);
+      updateProgress(0, step.weight, stepIndex);
+
+      let lastError: Error | null = null;
+      
+      for (let attempt = 1; attempt <= maxRetries; attempt++) {
+        try {
+          const result = await operation();
+          updateProgress(100, step.weight, stepIndex);
+          onStepComplete?.(step, result);
+          return result;
+        } catch (error) {
+          lastError = error instanceof Error ? error : new Error(String(error));
+          
+          const processingError: ProcessingError = {
+            step: step.id,
+            error: lastError,
+            timestamp: new Date(),
+            retryable: attempt < maxRetries
+          };
+          
+          processingErrors.push(processingError);
+          onStepError?.(step, processingError);
+          
+          if (attempt < maxRetries) {
+            console.warn(`[DocumentProcessing] Step ${step.id} failed (attempt ${attempt}/${maxRetries}), retrying...`, lastError);
+            await new Promise(resolve => setTimeout(resolve, retryDelay * attempt));
+          } else {
+            console.error(`[DocumentProcessing] Step ${step.id} failed after ${maxRetries} attempts:`, lastError);
+            
+            if (enableFallbacks && fallback) {
+              console.log(`[DocumentProcessing] Using fallback for step ${step.id}`);
+              const fallbackResult = fallback();
+              updateProgress(100, step.weight, stepIndex);
+              onStepComplete?.(step, fallbackResult);
+              return fallbackResult;
+            }
+            
+            throw lastError;
+          }
+        }
+      }
+      
+      throw lastError!;
+    };
+
     try {
       store.updateDocument(documentId, { processingStatus: "processing" });
       store.setProcessingStatus(true, 0);
-
       this.analysisService = new PDFAnalysisService(store.constructionStandards);
-      onProgress?.(10);
 
-      // Step 1: Basic PDF analysis for material quantities
-      let analysisResult;
-      try {
-        analysisResult = await this.analysisService.analyzePDF(
-          document,
-          store.constructionStandards.wasteFactors,
-          (progress) => {
-            const adjusted = 10 + progress * 0.4; // 10-50%
-            onProgress?.(adjusted);
-            store.setProcessingStatus(true, adjusted);
-          },
-          project.documents, // Pass all project documents for enrichment
-        );
-      } catch (error) {
-        console.error("[DocumentProcessing] PDF analysis failed:", error);
-        // Continue with basic processing if enhanced analysis fails
-        analysisResult = this.createBasicAnalysisResult(document);
-      }
+      // Step 1: Document Validation
+      await executeStepWithRetry(
+        this.processingSteps[0],
+        0,
+        async () => {
+          await this.validateDocument(document);
+          return { valid: true };
+        }
+      );
 
-      onProgress?.(50);
-
-      // Step 2: Geometric entity extraction using DrawingUnderstandingService
-      let drawingAnalysis;
-      try {
-        const enrichmentContext: EnrichmentContext = {
-          projectDocuments: project.documents,
-          baselineAnalysis: analysisResult,
-          constructionStandards: store.constructionStandards,
-        };
-
-        drawingAnalysis = await drawingUnderstandingService.analyzeDocument(
-          document,
-          enrichmentContext,
-          (progress) => {
-            const adjusted = 50 + progress * 0.3; // 50-80%
-            onProgress?.(adjusted);
-            store.setProcessingStatus(true, adjusted);
+      // Step 2: PDF Analysis (with caching)
+      const analysisCacheKey = performanceOptimizationService.generateCacheKey(
+        document.uri, 
+        { standards: store.constructionStandards, type: "pdf_analysis" }
+      );
+      
+      const analysisResult = await executeStepWithRetry(
+        this.processingSteps[1],
+        1,
+        async () => {
+          // Check cache first
+          const cached = await performanceOptimizationService.getCachedResult(analysisCacheKey);
+          if (cached) {
+            console.log("[DocumentProcessing] Using cached PDF analysis");
+            return cached;
           }
+
+          // Perform analysis
+          const result = await this.analysisService.analyzePDF(
+            document,
+            store.constructionStandards.wasteFactors,
+            (progress) => updateProgress(progress, this.processingSteps[1].weight, 1),
+            project.documents
+          );
+
+          // Cache the result
+          await performanceOptimizationService.setCachedResult(analysisCacheKey, result);
+          return result;
+        },
+        enableFallbacks ? () => this.createBasicAnalysisResult(document) : undefined
+      );
+
+      // Step 3: Geometric Analysis (optional)
+      let drawingAnalysis;
+      if (!skipGeometricAnalysis) {
+        drawingAnalysis = await executeStepWithRetry(
+          this.processingSteps[2],
+          2,
+          async () => {
+            const enrichmentContext: EnrichmentContext = {
+              projectDocuments: project.documents,
+              baselineAnalysis: analysisResult,
+              constructionStandards: store.constructionStandards,
+            };
+
+            return await drawingUnderstandingService.analyzeDocument(
+              document,
+              enrichmentContext,
+              (progress) => updateProgress(progress, this.processingSteps[2].weight, 2)
+            );
+          },
+          enableFallbacks ? () => this.createMinimalDrawingAnalysis(document) : undefined
         );
-      } catch (error) {
-        console.error("[DocumentProcessing] Geometric analysis failed:", error);
-        // Create a minimal drawing analysis if enhanced analysis fails
+      } else {
         drawingAnalysis = this.createMinimalDrawingAnalysis(document);
+        updateProgress(100, this.processingSteps[2].weight, 2);
       }
 
-      onProgress?.(80);
+      // Step 4: Data Integration
+      const enrichedLineItems = await executeStepWithRetry(
+        this.processingSteps[3],
+        3,
+        async () => {
+          return this.mergeGeometricData(
+            analysisResult.lineItems,
+            drawingAnalysis,
+            document
+          );
+        },
+        enableFallbacks ? () => analysisResult.lineItems : undefined
+      );
 
-      // Step 3: Merge geometric data with material takeoff
-      let enrichedLineItems;
-      try {
-        enrichedLineItems = this.mergeGeometricData(
-          analysisResult.lineItems,
-          drawingAnalysis,
-          document
-        );
-      } catch (error) {
-        console.error("[DocumentProcessing] Data merging failed:", error);
-        // Use original line items if merging fails
-        enrichedLineItems = analysisResult.lineItems;
-      }
+      // Step 5: Quality Validation
+      const { validationFlags, adjustedLineItems } = await executeStepWithRetry(
+        this.processingSteps[4],
+        4,
+        async () => {
+          // Run material validation
+          const validationReports = await materialValidationService.validateMaterials(
+            enrichedLineItems,
+            (progress) => updateProgress(progress * 0.7, this.processingSteps[4].weight, 4)
+          );
 
-      onProgress?.(90);
+          // Apply confidence adjustments
+          const adjustedItems = enrichedLineItems.map((item: any) => {
+            const report = validationReports.find(r => r.itemId === item.itemId);
+            if (report) {
+              return {
+                ...item,
+                confidence: report.adjustedConfidence,
+                assumptions: [
+                  ...item.assumptions,
+                  ...report.validationResults
+                    .filter(vr => !vr.result.passed && vr.result.suggestion)
+                    .map(vr => `Validation: ${vr.result.suggestion}`)
+                ]
+              };
+            }
+            return item;
+          });
 
-      // Validate material capture completeness
-      const validationFlags = this.validateMaterialCapture(enrichedLineItems, drawingAnalysis);
+          // Collect validation flags
+          const allValidationFlags = validationReports.flatMap(r => r.flags);
+          
+          // Run legacy validation
+          updateProgress(70, this.processingSteps[4].weight, 4);
+          const legacyFlags = this.validateMaterialCapture(adjustedItems, drawingAnalysis);
+          
+          return {
+            validationFlags: [...allValidationFlags, ...legacyFlags],
+            adjustedLineItems: adjustedItems
+          };
+        },
+        enableFallbacks ? () => ({ validationFlags: [], adjustedLineItems: enrichedLineItems }) : undefined
+      );
 
+      // Create takeoff with processing metadata
       const takeoff: Omit<Takeoff, "id" | "createdAt" | "updatedAt"> = {
         project: analysisResult.projectInfo,
         wallTypes: [],
-        lineItems: enrichedLineItems,
+        lineItems: adjustedLineItems,
         connectorSchedules: [],
         fastenerSchedules: [],
         joistSystems: [],
@@ -121,19 +316,24 @@ export class DocumentProcessingService {
           ...analysisResult.flags,
           ...(drawingAnalysis?.flags || []),
           ...validationFlags,
-          // Add processing flags
+          ...this.createProcessingFlags(processingErrors),
           {
             type: "PROCESSING_COMPLETE",
-            message: "Document processing completed successfully",
-            severity: "low",
+            message: `Document processing completed ${processingErrors.length > 0 ? 'with warnings' : 'successfully'}`,
+            severity: processingErrors.length > 0 ? "medium" : "low",
             resolved: true,
           }
         ],
-        confidence: Math.max(analysisResult.confidence, drawingAnalysis?.confidence || 0),
+        confidence: this.calculateProcessingConfidence(
+          analysisResult.confidence, 
+          drawingAnalysis?.confidence || 0, 
+          processingErrors
+        ),
       };
 
       const takeoffId = store.addTakeoff(projectId, takeoff);
 
+      // Update project metadata if available
       if (analysisResult.projectInfo.name !== "Unknown Project") {
         store.updateProject(projectId, {
           name: analysisResult.projectInfo.name,
@@ -153,8 +353,7 @@ export class DocumentProcessingService {
     } catch (error) {
       console.error("[DocumentProcessing] Processing failed:", error);
       
-      // Add detailed error information
-      const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
+      const detailedError = this.createDetailedErrorMessage(error, processingErrors);
 
       store.updateDocument(documentId, { 
         processingStatus: "failed",
@@ -162,8 +361,224 @@ export class DocumentProcessingService {
       });
       store.setProcessingStatus(false, 0);
       
-      throw new Error(`Document processing failed: ${errorMessage}`);
+      throw new Error(detailedError);
     }
+  }
+
+  /**
+   * Validate document before processing
+   */
+  private async validateDocument(document: ProjectDocument): Promise<void> {
+    // Check file exists and is accessible
+    try {
+      const fileInfo = await FileSystem.getInfoAsync(document.uri);
+      if (!fileInfo.exists) {
+        throw new Error("Document file not found");
+      }
+      
+      if (fileInfo.size === 0) {
+        throw new Error("Document file is empty");
+      }
+      
+      if (fileInfo.size > 100 * 1024 * 1024) { // 100MB limit
+        throw new Error("Document file is too large (max 100MB)");
+      }
+    } catch (error) {
+      throw new Error(`Document validation failed: ${error instanceof Error ? error.message : "Unknown error"}`);
+    }
+
+    // Validate PDF format
+    if (!document.name.toLowerCase().endsWith('.pdf')) {
+      throw new Error("Only PDF documents are supported");
+    }
+  }
+
+  /**
+   * Calculate processing confidence based on results and errors
+   */
+  private calculateProcessingConfidence(
+    analysisConfidence: number,
+    geometricConfidence: number,
+    errors: ProcessingError[]
+  ): number {
+    let baseConfidence = Math.max(analysisConfidence, geometricConfidence);
+    
+    // Reduce confidence based on errors
+    const errorPenalty = errors.length * 0.1;
+    const criticalErrors = errors.filter(e => !e.retryable).length;
+    const criticalPenalty = criticalErrors * 0.2;
+    
+    return Math.max(0.1, baseConfidence - errorPenalty - criticalPenalty);
+  }
+
+  /**
+   * Create processing flags from errors
+   */
+  private createProcessingFlags(errors: ProcessingError[]): any[] {
+    return errors.map(error => ({
+      type: "PROCESSING_WARNING",
+      message: `Step ${error.step} encountered issues: ${error.error.message}`,
+      severity: error.retryable ? "medium" : "high",
+      resolved: false,
+    }));
+  }
+
+  /**
+   * Create detailed error message
+   */
+  private createDetailedErrorMessage(mainError: unknown, processingErrors: ProcessingError[]): string {
+    const mainMessage = mainError instanceof Error ? mainError.message : "Unknown error occurred";
+    
+    if (processingErrors.length === 0) {
+      return `Document processing failed: ${mainMessage}`;
+    }
+    
+    const errorSummary = processingErrors
+      .map(e => `${e.step}: ${e.error.message}`)
+      .join("; ");
+    
+    return `Document processing failed: ${mainMessage}. Step errors: ${errorSummary}`;
+  }
+
+  /**
+   * Process multiple documents with coordinated progress tracking
+   */
+  async processMultipleDocuments(
+    projectId: string,
+    documentIds: string[],
+    onProgress?: (progress: number) => void,
+    options: ProcessingOptions = {}
+  ): Promise<string[]> {
+    const store = useConstructionStore.getState();
+    const project = store.projects.find((p) => p.id === projectId);
+    
+    if (!project) {
+      throw new Error("Project not found");
+    }
+
+    const documents = documentIds
+      .map(id => project.documents.find(d => d.id === id))
+      .filter((doc): doc is ProjectDocument => doc !== undefined);
+
+    if (documents.length === 0) {
+      throw new Error("No valid documents found");
+    }
+
+    const takeoffIds: string[] = [];
+    const processingResults: Array<{ success: boolean; takeoffId?: string; error?: string }> = [];
+    
+    for (let i = 0; i < documents.length; i++) {
+      const document = documents[i];
+      const documentProgress = (i / documents.length) * 100;
+      
+      try {
+        const takeoffId = await this.processDocument(
+          projectId,
+          document.id,
+          (docProgress) => {
+            const totalProgress = documentProgress + (docProgress / documents.length);
+            onProgress?.(Math.min(100, totalProgress));
+          },
+          {
+            ...options,
+            onStepStart: (step) => {
+              console.log(`[MultiDoc] Processing ${document.name} - ${step.name}`);
+              options.onStepStart?.(step);
+            }
+          }
+        );
+        
+        takeoffIds.push(takeoffId);
+        processingResults.push({ success: true, takeoffId });
+        
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : "Unknown error";
+        console.error(`[MultiDoc] Failed to process ${document.name}:`, error);
+        processingResults.push({ success: false, error: errorMessage });
+      }
+    }
+
+    onProgress?.(100);
+
+    // Create summary takeoff if multiple documents were processed successfully
+    if (takeoffIds.length > 1) {
+      try {
+        const summaryTakeoffId = await this.createSummaryTakeoff(projectId, takeoffIds);
+        takeoffIds.push(summaryTakeoffId);
+      } catch (error) {
+        console.warn("[MultiDoc] Failed to create summary takeoff:", error);
+      }
+    }
+
+    // Report results
+    const successCount = processingResults.filter(r => r.success).length;
+    const failureCount = processingResults.length - successCount;
+    
+    if (failureCount > 0) {
+      const failureMessages = processingResults
+        .filter(r => !r.success)
+        .map(r => r.error)
+        .join("; ");
+      
+      if (successCount === 0) {
+        throw new Error(`All documents failed to process: ${failureMessages}`);
+      } else {
+        console.warn(`[MultiDoc] ${failureCount} documents failed: ${failureMessages}`);
+      }
+    }
+
+    return takeoffIds;
+  }
+
+  /**
+   * Create a summary takeoff combining multiple document analyses
+   */
+  private async createSummaryTakeoff(projectId: string, takeoffIds: string[]): Promise<string> {
+    const store = useConstructionStore.getState();
+    const project = store.projects.find(p => p.id === projectId);
+    
+    if (!project) {
+      throw new Error("Project not found");
+    }
+
+    const takeoffs = takeoffIds
+      .map(id => project.takeoffs.find(t => t.id === id))
+      .filter((t): t is Takeoff => t !== undefined);
+
+    if (takeoffs.length < 2) {
+      throw new Error("Need at least 2 takeoffs to create summary");
+    }
+
+    // Combine line items from all takeoffs
+    const allLineItems = takeoffs.flatMap(t => t.lineItems);
+    const allFlags = takeoffs.flatMap(t => t.flags);
+    
+    // Calculate combined confidence
+    const avgConfidence = takeoffs.reduce((sum, t) => sum + t.confidence, 0) / takeoffs.length;
+
+    const summaryTakeoff: Omit<Takeoff, "id" | "createdAt" | "updatedAt"> = {
+      project: takeoffs[0].project,
+      wallTypes: [],
+      lineItems: allLineItems,
+      connectorSchedules: [],
+      fastenerSchedules: [],
+      joistSystems: [],
+      roofFraming: [],
+      sheathingSystems: [],
+      flags: [
+        ...allFlags,
+        {
+          type: "ASSUMPTION",
+          message: `Combined analysis from ${takeoffs.length} documents`,
+          severity: "low",
+          sheets: [],
+          resolved: true,
+        }
+      ],
+      confidence: avgConfidence,
+    };
+
+    return store.addTakeoff(projectId, summaryTakeoff);
   }
 
   /**
@@ -1391,92 +1806,12 @@ export class DocumentProcessingService {
     return "other";
   }
 
-  async processMultipleDocuments(
-    projectId: string,
-    documentIds: string[],
-    onProgress?: (documentIndex: number, progress: number) => void,
-  ): Promise<string> {
-    const store = useConstructionStore.getState();
-    const project = store.projects.find((p) => p.id === projectId);
 
-    if (!project) {
-      throw new Error("Project not found");
-    }
-
-    const documents = documentIds
-      .map((id) => project.documents.find((d) => d.id === id))
-      .filter((d): d is ProjectDocument => !!d);
-
-    if (documents.length === 0) {
-      throw new Error("No valid documents found");
-    }
-
-    try {
-      store.setProcessingStatus(true, 0);
-      this.analysisService = new PDFAnalysisService(store.constructionStandards);
-
-      const analysisResults = await this.analysisService.batchAnalyzeDocuments(
-        documents,
-        store.constructionStandards.wasteFactors,
-        (docIndex, progress) => {
-          onProgress?.(docIndex, progress);
-          const overall = ((docIndex * 100) + progress) / documents.length;
-          store.setProcessingStatus(true, overall);
-        },
-      );
-
-      const combinedResult = this.analysisService.combineAnalysisResults(analysisResults);
-
-      const takeoff: Omit<Takeoff, "id" | "createdAt" | "updatedAt"> = {
-        project: combinedResult.projectInfo,
-        wallTypes: [],
-        lineItems: combinedResult.lineItems,
-        connectorSchedules: [],
-        fastenerSchedules: [],
-        joistSystems: [],
-        roofFraming: [],
-        sheathingSystems: [],
-        flags: combinedResult.flags,
-        confidence: combinedResult.confidence,
-      };
-
-      const takeoffId = store.addTakeoff(projectId, takeoff);
-
-      if (combinedResult.projectInfo.name !== "Unknown Project") {
-        const updates: any = {};
-        if (project.name === "Untitled Project" || !project.name) {
-          updates.name = combinedResult.projectInfo.name;
-        }
-        if (!project.address && combinedResult.projectInfo.address) {
-          updates.address = combinedResult.projectInfo.address;
-        }
-        if (combinedResult.projectInfo.levels.length > 0) {
-          updates.levels = [...new Set([...project.levels, ...combinedResult.projectInfo.levels])];
-        }
-        if (Object.keys(updates).length > 0) {
-          store.updateProject(projectId, updates);
-        }
-      }
-
-      documents.forEach((doc) => {
-        store.updateDocument(doc.id, { processingStatus: "completed", processed: true });
-      });
-
-      store.setProcessingStatus(false, 0);
-      return takeoffId;
-    } catch (error) {
-      documents.forEach((doc) => {
-        store.updateDocument(doc.id, { processingStatus: "failed" });
-      });
-      store.setProcessingStatus(false, 0);
-      throw error;
-    }
-  }
 
   async generateTakeoffFromProcessedDocuments(
     projectId: string,
     onProgress?: (progress: number) => void,
-  ): Promise<string> {
+  ): Promise<string[]> {
     const store = useConstructionStore.getState();
     const project = store.projects.find((p) => p.id === projectId);
     if (!project) throw new Error("Project not found");
@@ -1485,7 +1820,7 @@ export class DocumentProcessingService {
     if (processed.length === 0) {
       throw new Error("No processed documents found. Please process documents first.");
     }
-    return this.processMultipleDocuments(projectId, processed, (i, p) => onProgress?.(p));
+    return this.processMultipleDocuments(projectId, processed, onProgress);
   }
 }
 

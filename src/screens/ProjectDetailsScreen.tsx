@@ -125,10 +125,11 @@ export default function ProjectDetailsScreen() {
       setIsGeneratingTakeoff(true);
       
       const processedIds = processedDocs.map(d => d.id);
-      const takeoffId = await documentProcessingService.processMultipleDocuments(
+      const takeoffIds = await documentProcessingService.processMultipleDocuments(
         projectId,
         processedIds
       );
+      const takeoffId = takeoffIds[takeoffIds.length - 1]; // Use the last (summary) takeoff
       
       Alert.alert(
         "Takeoff Generated",

@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from "react";
-import { View, Text, Pressable, Modal, Switch, FlatList, ScrollView } from "react-native";
+import React, { useState, useEffect, useMemo } from "react";
+import { View, Text, Pressable, Modal, Switch, FlatList, ScrollView, TextInput, ActivityIndicator } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRoute, RouteProp } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
@@ -13,26 +13,107 @@ import { pricingOrchestrator } from "../pricing";
 import PricingSummaryCard from "../components/pricing/PricingSummaryCard";
 import PricingComparisonCard from "../components/pricing/PricingComparisonCard";
 import PricingModal from "../components/pricing/PricingModal";
+import { TakeoffLineItem } from "../types/construction";
 
 type TakeoffResultsRouteProp = RouteProp<RootStackParamList, "TakeoffResults">;
 
-// Helper function to categorize materials by scope
-function getCategoryFromScope(scope: string): string {
+interface MaterialCategory {
+  id: string;
+  name: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  color: string;
+  keywords: string[];
+}
+
+const MATERIAL_CATEGORIES: MaterialCategory[] = [
+  {
+    id: "framing",
+    name: "Framing",
+    icon: "grid-outline",
+    color: "#3B82F6",
+    keywords: ["stud", "plate", "joist", "rafter", "beam", "header", "post", "column"]
+  },
+  {
+    id: "sheathing",
+    name: "Sheathing",
+    icon: "layers-outline",
+    color: "#10B981",
+    keywords: ["sheathing", "plywood", "osb", "drywall", "gypsum"]
+  },
+  {
+    id: "connectors",
+    name: "Connectors",
+    icon: "link-outline",
+    color: "#F59E0B",
+    keywords: ["hanger", "connector", "strap", "tie", "anchor", "bolt"]
+  },
+  {
+    id: "fasteners",
+    name: "Fasteners",
+    icon: "hammer-outline",
+    color: "#EF4444",
+    keywords: ["nail", "screw", "fastener", "staple"]
+  },
+  {
+    id: "blocking",
+    name: "Blocking",
+    icon: "cube-outline",
+    color: "#8B5CF6",
+    keywords: ["blocking", "bridging", "backing"]
+  },
+  {
+    id: "openings",
+    name: "Openings",
+    icon: "square-outline",
+    color: "#06B6D4",
+    keywords: ["door", "window", "opening", "rough opening"]
+  },
+  {
+    id: "other",
+    name: "Other",
+    icon: "ellipsis-horizontal",
+    color: "#6B7280",
+    keywords: []
+  }
+];
+
+type FilterType = "all" | "category" | "confidence" | "uom" | "search";
+type SortType = "default" | "quantity" | "confidence" | "material" | "category";
+
+interface FilterState {
+  type: FilterType;
+  category?: string;
+  minConfidence?: number;
+  uom?: string;
+  searchText?: string;
+}
+
+// Enhanced categorization function
+function getCategoryFromScope(scope: string): MaterialCategory {
   const lowerScope = scope.toLowerCase();
   
-  if (lowerScope.includes("joist")) return "Joists";
-  if (lowerScope.includes("rafter")) return "Rafters";
-  if (lowerScope.includes("beam") || lowerScope.includes("header")) return "Beams/Headers";
-  if (lowerScope.includes("stud")) return "Studs";
-  if (lowerScope.includes("plate")) return "Plates";
-  if (lowerScope.includes("blocking")) return "Blocking";
-  if (lowerScope.includes("sheathing")) return "Sheathing";
-  if (lowerScope.includes("hanger") || lowerScope.includes("connector")) return "Connectors";
-  if (lowerScope.includes("fastener")) return "Fasteners";
-  if (lowerScope.includes("wall")) return "Walls";
-  if (lowerScope.includes("opening")) return "Openings";
+  for (const category of MATERIAL_CATEGORIES.slice(0, -1)) { // Exclude "Other"
+    if (category.keywords.some(keyword => lowerScope.includes(keyword))) {
+      return category;
+    }
+  }
   
-  return "Other";
+  return MATERIAL_CATEGORIES[MATERIAL_CATEGORIES.length - 1]; // Return "Other"
+}
+
+// Helper to get confidence color
+function getConfidenceColor(confidence: number): string {
+  if (confidence >= 0.8) return "#10B981"; // Green
+  if (confidence >= 0.6) return "#F59E0B"; // Yellow
+  return "#EF4444"; // Red
+}
+
+// Helper to format quantity
+function formatQuantity(qty: number, uom: string): string {
+  if (qty >= 1000) {
+    return `${(qty / 1000).toFixed(1)}K ${uom}`;
+  }
+  return `${qty.toLocaleString()} ${uom}`;
 }
 
 export default function TakeoffResultsScreen() {
@@ -49,6 +130,15 @@ export default function TakeoffResultsScreen() {
   });
   const [isExporting, setIsExporting] = useState(false);
   const [showAllComparisons, setShowAllComparisons] = useState(false);
+  
+  // Filtering and sorting state
+  const [showFilters, setShowFilters] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const [minConfidence, setMinConfidence] = useState<number>(0);
+  const [selectedUOM, setSelectedUOM] = useState<string>("all");
+  const [searchText, setSearchText] = useState<string>("");
+  const [sortBy, setSortBy] = useState<SortType>("default");
+  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
 
   // Result feedback modal (replaces Alert.alert)
   const [showResultModal, setShowResultModal] = useState(false);
@@ -69,12 +159,77 @@ export default function TakeoffResultsScreen() {
   
   const project = projects.find(p => p.id === projectId);
   const takeoff = project?.takeoffs.find(t => t.id === takeoffId);
-  const items = Array.isArray(takeoff?.lineItems)
+  const allItems = Array.isArray(takeoff?.lineItems)
     ? takeoff!.lineItems
     : Array.isArray((takeoff as any)?.takeoff)
     ? ((takeoff as any).takeoff as any[])
     : [];
   const flagsSafe = Array.isArray(takeoff?.flags) ? takeoff!.flags : [];
+
+  // Filtered and sorted items
+  const filteredAndSortedItems = useMemo(() => {
+    let filtered = [...allItems];
+
+    // Apply category filter
+    if (selectedCategory !== "all") {
+      filtered = filtered.filter(item => {
+        const category = getCategoryFromScope(item.context.scope);
+        return category.id === selectedCategory;
+      });
+    }
+
+    // Apply confidence filter
+    if (minConfidence > 0) {
+      filtered = filtered.filter(item => item.confidence >= minConfidence);
+    }
+
+    // Apply UOM filter
+    if (selectedUOM !== "all") {
+      filtered = filtered.filter(item => item.uom === selectedUOM);
+    }
+
+    // Apply search filter
+    if (searchText.trim()) {
+      const search = searchText.toLowerCase();
+      filtered = filtered.filter(item => 
+        item.material.spec.toLowerCase().includes(search) ||
+        item.context.scope.toLowerCase().includes(search) ||
+        item.material.size?.toLowerCase().includes(search) ||
+        item.material.species?.toLowerCase().includes(search)
+      );
+    }
+
+    // Apply sorting
+    switch (sortBy) {
+      case "quantity":
+        filtered.sort((a, b) => b.qty - a.qty);
+        break;
+      case "confidence":
+        filtered.sort((a, b) => b.confidence - a.confidence);
+        break;
+      case "material":
+        filtered.sort((a, b) => a.material.spec.localeCompare(b.material.spec));
+        break;
+      case "category":
+        filtered.sort((a, b) => {
+          const catA = getCategoryFromScope(a.context.scope);
+          const catB = getCategoryFromScope(b.context.scope);
+          return catA.name.localeCompare(catB.name);
+        });
+        break;
+      default:
+        // Keep original order
+        break;
+    }
+
+    return filtered;
+  }, [allItems, selectedCategory, minConfidence, selectedUOM, searchText, sortBy]);
+
+  // Get unique UOMs for filter
+  const availableUOMs = useMemo(() => {
+    const uoms = new Set(allItems.map(item => item.uom));
+    return Array.from(uoms).sort();
+  }, [allItems]);
 
   // Guard to avoid double-loads in StrictMode / repeated renders
   const hasLoadedRef = React.useRef<{[id: string]: boolean}>({});
@@ -143,7 +298,9 @@ export default function TakeoffResultsScreen() {
       <View className="bg-white p-4 border-b border-gray-200">
         <Text className="text-lg font-semibold text-gray-900 mb-2">Takeoff Results</Text>
         <View className="flex-row items-center">
-          <Text className="text-sm text-gray-500">{items.length} line items</Text>
+          <Text className="text-sm text-gray-500">
+            {filteredAndSortedItems.length} of {allItems.length} line items
+          </Text>
           <Text className="text-sm text-gray-400 mx-2">•</Text>
           <Text className="text-sm text-gray-500">{Math.round(takeoff.confidence * 100)}% confidence</Text>
         </View>
@@ -313,28 +470,236 @@ export default function TakeoffResultsScreen() {
         </View>
       )}
 
-      {/* Line Items Section Title */}
+      {/* Search and Filters */}
+      <View className="p-4 bg-white border-b border-gray-100">
+        {/* Search Bar */}
+        <View className="flex-row items-center mb-3">
+          <View className="flex-1 flex-row items-center bg-gray-100 rounded-lg px-3 py-2">
+            <Ionicons name="search" size={20} color="#6B7280" />
+            <TextInput
+              value={searchText}
+              onChangeText={setSearchText}
+              placeholder="Search materials, specs, or scope..."
+              className="flex-1 ml-2 text-base"
+              placeholderTextColor="#9CA3AF"
+            />
+            {searchText.length > 0 && (
+              <Pressable onPress={() => setSearchText("")}>
+                <Ionicons name="close-circle" size={20} color="#6B7280" />
+              </Pressable>
+            )}
+          </View>
+          <Pressable
+            onPress={() => setShowFilters(!showFilters)}
+            className={`ml-3 p-2 rounded-lg ${showFilters ? "bg-blue-500" : "bg-gray-200"}`}
+          >
+            <Ionicons 
+              name="options" 
+              size={20} 
+              color={showFilters ? "white" : "#6B7280"} 
+            />
+          </Pressable>
+        </View>
+
+        {/* Filter Options */}
+        {showFilters && (
+          <View className="bg-gray-50 p-3 rounded-lg mb-3">
+            {/* Category Filter */}
+            <Text className="font-medium text-gray-700 mb-2">Category</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mb-3">
+              <View className="flex-row space-x-2">
+                <Pressable
+                  onPress={() => setSelectedCategory("all")}
+                  className={`px-3 py-2 rounded-full ${
+                    selectedCategory === "all" ? "bg-blue-500" : "bg-white border border-gray-300"
+                  }`}
+                >
+                  <Text className={`text-sm ${
+                    selectedCategory === "all" ? "text-white font-medium" : "text-gray-700"
+                  }`}>
+                    All
+                  </Text>
+                </Pressable>
+                {MATERIAL_CATEGORIES.map((category) => (
+                  <Pressable
+                    key={category.id}
+                    onPress={() => setSelectedCategory(category.id)}
+                    className={`px-3 py-2 rounded-full flex-row items-center ${
+                      selectedCategory === category.id 
+                        ? "border-2" 
+                        : "bg-white border border-gray-300"
+                    }`}
+                    style={selectedCategory === category.id ? { 
+                      backgroundColor: `${category.color}20`, 
+                      borderColor: category.color 
+                    } : {}}
+                  >
+                    <Ionicons 
+                      name={category.icon} 
+                      size={16} 
+                      color={selectedCategory === category.id ? category.color : "#6B7280"} 
+                    />
+                    <Text className={`text-sm ml-1 ${
+                      selectedCategory === category.id 
+                        ? "font-medium" 
+                        : "text-gray-700"
+                    }`} style={selectedCategory === category.id ? { color: category.color } : {}}>
+                      {category.name}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </ScrollView>
+
+            {/* Sort and UOM Filters */}
+            <View className="flex-row space-x-4">
+              <View className="flex-1">
+                <Text className="font-medium text-gray-700 mb-2">Sort By</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View className="flex-row space-x-2">
+                    {[
+                      { key: "default", label: "Default" },
+                      { key: "quantity", label: "Quantity" },
+                      { key: "confidence", label: "Confidence" },
+                      { key: "material", label: "Material" },
+                      { key: "category", label: "Category" }
+                    ].map((sort) => (
+                      <Pressable
+                        key={sort.key}
+                        onPress={() => setSortBy(sort.key as SortType)}
+                        className={`px-3 py-2 rounded-full ${
+                          sortBy === sort.key ? "bg-blue-500" : "bg-white border border-gray-300"
+                        }`}
+                      >
+                        <Text className={`text-sm ${
+                          sortBy === sort.key ? "text-white font-medium" : "text-gray-700"
+                        }`}>
+                          {sort.label}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </ScrollView>
+              </View>
+            </View>
+
+            {availableUOMs.length > 1 && (
+              <View className="mt-3">
+                <Text className="font-medium text-gray-700 mb-2">Unit of Measure</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View className="flex-row space-x-2">
+                    <Pressable
+                      onPress={() => setSelectedUOM("all")}
+                      className={`px-3 py-2 rounded-full ${
+                        selectedUOM === "all" ? "bg-blue-500" : "bg-white border border-gray-300"
+                      }`}
+                    >
+                      <Text className={`text-sm ${
+                        selectedUOM === "all" ? "text-white font-medium" : "text-gray-700"
+                      }`}>
+                        All
+                      </Text>
+                    </Pressable>
+                    {availableUOMs.map((uom) => (
+                      <Pressable
+                        key={uom}
+                        onPress={() => setSelectedUOM(uom)}
+                        className={`px-3 py-2 rounded-full ${
+                          selectedUOM === uom ? "bg-blue-500" : "bg-white border border-gray-300"
+                        }`}
+                      >
+                        <Text className={`text-sm ${
+                          selectedUOM === uom ? "text-white font-medium" : "text-gray-700"
+                        }`}>
+                          {uom}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </ScrollView>
+              </View>
+            )}
+          </View>
+        )}
+
+        {/* Results Summary */}
+        <View className="flex-row justify-between items-center">
+          <Text className="text-lg font-semibold text-gray-900">
+            Line Items ({filteredAndSortedItems.length} of {allItems.length})
+          </Text>
+          <View className="flex-row items-center space-x-2">
+            <Pressable
+              onPress={() => setViewMode("list")}
+              className={`p-2 rounded ${viewMode === "list" ? "bg-blue-500" : "bg-gray-200"}`}
+            >
+              <Ionicons 
+                name="list" 
+                size={16} 
+                color={viewMode === "list" ? "white" : "#6B7280"} 
+              />
+            </Pressable>
+            <Pressable
+              onPress={() => setViewMode("grid")}
+              className={`p-2 rounded ${viewMode === "grid" ? "bg-blue-500" : "bg-gray-200"}`}
+            >
+              <Ionicons 
+                name="grid" 
+                size={16} 
+                color={viewMode === "grid" ? "white" : "#6B7280"} 
+              />
+            </Pressable>
+          </View>
+        </View>
+      </View>
+
+      {/* Line Items Section */}
       <View className="p-4">
-        <Text className="text-lg font-semibold text-gray-900 mb-3">
-          Line Items ({items.length} total)
-        </Text>
+        {filteredAndSortedItems.length !== allItems.length && (
+          <View className="bg-blue-50 p-3 rounded-lg mb-3 border border-blue-200">
+            <View className="flex-row items-center">
+              <Ionicons name="funnel" size={16} color="#3B82F6" />
+              <Text className="text-blue-800 ml-2 font-medium">
+                Showing {filteredAndSortedItems.length} of {allItems.length} items
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => {
+                setSelectedCategory("all");
+                setMinConfidence(0);
+                setSelectedUOM("all");
+                setSearchText("");
+                setSortBy("default");
+              }}
+              className="mt-2"
+            >
+              <Text className="text-blue-600 text-sm">Clear all filters</Text>
+            </Pressable>
+          </View>
+        )}
         
         {/* Material Category Summary */}
         <View className="flex-row flex-wrap gap-2 mb-3">
           {(() => {
             const categories = new Map<string, number>();
-            items.forEach(item => {
+            filteredAndSortedItems.forEach((item: TakeoffLineItem) => {
               const category = getCategoryFromScope(item.context.scope);
-              categories.set(category, (categories.get(category) || 0) + 1);
+              categories.set(category.name, (categories.get(category.name) || 0) + 1);
             });
             
-            return Array.from(categories.entries()).map(([category, count]) => (
-              <View key={category} className="bg-blue-100 px-2 py-1 rounded-full">
-                <Text className="text-xs text-blue-700">
-                  {category}: {count}
-                </Text>
-              </View>
-            ));
+            return Array.from(categories.entries()).map(([categoryName, count]) => {
+              const category = MATERIAL_CATEGORIES.find(c => c.name === categoryName) || MATERIAL_CATEGORIES[MATERIAL_CATEGORIES.length - 1];
+              return (
+                <View 
+                  key={categoryName} 
+                  className="px-2 py-1 rounded-full"
+                  style={{ backgroundColor: `${category.color}20` }}
+                >
+                  <Text className="text-xs font-medium" style={{ color: category.color }}>
+                    {categoryName}: {count}
+                  </Text>
+                </View>
+              );
+            });
           })()}
         </View>
       </View>
@@ -344,9 +709,35 @@ export default function TakeoffResultsScreen() {
   const EmptyComponent = (
     <View className="px-4">
       <View className="bg-white p-8 rounded-lg border border-gray-200 items-center">
-        <Ionicons name="calculator-outline" size={48} color="#9CA3AF" />
-        <Text className="text-gray-600 font-medium mt-3 text-center">No Line Items</Text>
-        <Text className="text-gray-500 text-center mt-1">Takeoff analysis did not generate any line items</Text>
+        {allItems.length === 0 ? (
+          <>
+            <Ionicons name="calculator-outline" size={48} color="#9CA3AF" />
+            <Text className="text-gray-600 font-medium mt-3 text-center">No Line Items</Text>
+            <Text className="text-gray-500 text-center mt-1">
+              Takeoff analysis did not generate any line items
+            </Text>
+          </>
+        ) : (
+          <>
+            <Ionicons name="funnel-outline" size={48} color="#9CA3AF" />
+            <Text className="text-gray-600 font-medium mt-3 text-center">No Matching Items</Text>
+            <Text className="text-gray-500 text-center mt-1">
+              Try adjusting your filters or search terms
+            </Text>
+            <Pressable
+              onPress={() => {
+                setSelectedCategory("all");
+                setMinConfidence(0);
+                setSelectedUOM("all");
+                setSearchText("");
+                setSortBy("default");
+              }}
+              className="bg-blue-500 px-4 py-2 rounded-lg mt-4"
+            >
+              <Text className="text-white font-medium">Clear Filters</Text>
+            </Pressable>
+          </>
+        )}
       </View>
     </View>
   );
@@ -367,7 +758,7 @@ export default function TakeoffResultsScreen() {
   return (
     <SafeAreaView className="flex-1 bg-gray-50">
       <FlatList
-        data={items}
+        data={filteredAndSortedItems}
         keyExtractor={(it, idx) => `${it.itemId}-${idx}`}
         initialNumToRender={10}
         windowSize={7}
