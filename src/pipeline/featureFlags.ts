@@ -5,7 +5,7 @@ export class FeatureFlags {
   private constructor() {
     // Initialize with defaults - all new features OFF by default
     this.flags.set('useNewLedger', false);
-    this.flags.set('enableAuditTrail', true); // Enable for testing
+    this.flags.set('enableAuditTrail', false);
     this.flags.set('useConflictResolver', false);
     this.flags.set('enableVisionStrategies', false);
   }

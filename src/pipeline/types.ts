@@ -152,7 +152,7 @@ export const EvidenceSchema = z.object({
     confidence: z.number().min(0).max(1),
   }),
   content: z.any(),
-  metadata: z.record(z.any()),
+  metadata: z.record(z.string(), z.any()),
   timestamp: z.string(),
   version: z.string(),
 });
@@ -195,7 +195,7 @@ export const DecisionSchema = z.object({
   competingInferences: z.array(z.string()),
   justification: z.string(),
   policyUsed: z.object({
-    thresholds: z.record(z.number()),
+    thresholds: z.record(z.string(), z.number()),
     tiebreakers: z.array(z.string()),
     appliedRules: z.array(z.string()),
   }),
@@ -226,7 +226,7 @@ export const PolicySchema = z.object({
     maxAmbiguity: z.number().min(0).max(1),
   }),
   priors: z.object({
-    sourceReliability: z.record(z.number().min(0).max(1)),
+    sourceReliability: z.record(z.string(), z.number().min(0).max(1)),
   }),
   tiebreakers: z.array(z.string()),
   extraction: z.object({
@@ -260,8 +260,8 @@ export const InferenceLedgerSchema = z.object({
   metadata: z.object({
     createdAt: z.string(),
     completedAt: z.string().optional(),
-    totalStages: number,
-    successStages: number,
+    totalStages: z.number(),
+    successStages: z.number(),
   }),
 });
 
@@ -269,7 +269,7 @@ export const PipeCtxSchema = z.object({
   ledger: InferenceLedgerSchema,
   policy: PolicySchema,
   stage: z.string(),
-  stageData: z.record(z.any()),
+  stageData: z.record(z.string(), z.any()),
   metadata: z.object({
     traceId: z.string(),
     scenarioId: z.string().optional(),
