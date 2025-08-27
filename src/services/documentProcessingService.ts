@@ -2,6 +2,7 @@
  import { drawingUnderstandingService } from "./drawingUnderstandingService";
  import { materialValidationService } from "./materialValidationService";
  import { performanceOptimizationService } from "./performanceOptimizationService";
+ import { enrichmentService } from "./enrichmentService";
  import { useConstructionStore } from "../state/constructionStore";
  import { useSettingsStore } from "../state/settingsStore";
  import { ProjectDocument, Takeoff, EnrichmentContext } from "../types/construction";
@@ -48,33 +49,51 @@ export class DocumentProcessingService {
       id: "pdf_analysis",
       name: "PDF Analysis",
       description: "Extracting text and analyzing document structure",
-      weight: 40
-    },
-    {
-      id: "geometric_analysis",
-      name: "Geometric Analysis",
-      description: "Analyzing drawings and extracting geometric entities",
       weight: 30
     },
     {
-      id: "data_merging",
-      name: "Data Integration",
-      description: "Merging text analysis with geometric data",
+      id: "baseline_reconciliation",
+      name: "Baseline Reconciliation",
+      description: "Identifying gaps and conflicts in baseline analysis",
+      weight: 20
+    },
+    {
+      id: "expert_gap_analysis",
+      name: "Expert Gap Analysis",
+      description: "Determining what materials and details are missing",
       weight: 15
     },
-     {
-       id: "validation_checks",
-       name: "Quality Validation",
-       description: "Validating material capture completeness and specifications",
-       weight: 10
-     },
-     {
-       id: "expert_decisions",
-       name: "Expert Reasoning",
-       description: "Applying defensible decisions to fill gaps",
-       weight: 5
-     }
-   ];
+    {
+      id: "drawing_analysis",
+      name: "Drawing Analysis",
+      description: "Analyzing drawings with expert context",
+      weight: 20
+    },
+    {
+      id: "advanced_reasoning",
+      name: "Advanced Reasoning",
+      description: "Filling gaps using expert construction knowledge",
+      weight: 10
+    },
+    {
+      id: "data_integration",
+      name: "Data Integration",
+      description: "Merging all analysis results",
+      weight: 10
+    },
+    {
+      id: "quality_validation",
+      name: "Quality Validation",
+      description: "Validating material capture completeness and specifications",
+      weight: 10
+    },
+    {
+      id: "expert_decisions",
+      name: "Expert Decisions",
+      description: "Applying final expert decisions and optimizations",
+      weight: 5
+    }
+  ];
 
 
   constructor() {
@@ -234,12 +253,54 @@ export class DocumentProcessingService {
         enableFallbacks ? () => this.createBasicAnalysisResult(document) : undefined
       );
 
-      // Step 3: Geometric Analysis (optional)
+      // Step 3: Baseline Reconciliation
+      const baselineReconciliationResult = await executeStepWithRetry(
+        this.processingSteps[2],
+        2,
+        async () => {
+          const enrichmentContext: EnrichmentContext = {
+            projectDocuments: project.documents,
+            baselineAnalysis: analysisResult,
+            constructionStandards: store.constructionStandards,
+          };
+
+          // Run baseline reconciliation to identify gaps and conflicts
+          return await enrichmentService.enrichAnalysis(
+            analysisResult.lineItems,
+            enrichmentContext,
+            (progress: number) => updateProgress(progress, this.processingSteps[2].weight, 2)
+          );
+        },
+        enableFallbacks ? () => ({ enrichedLineItems: analysisResult.lineItems, flags: [], confidence: 0 }) : undefined
+      );
+
+      // Step 4: Expert Gap Analysis
+      const gapAnalysisResult = await executeStepWithRetry(
+        this.processingSteps[3],
+        3,
+        async () => {
+          const enrichmentContext: EnrichmentContext = {
+            projectDocuments: project.documents,
+            baselineAnalysis: analysisResult,
+            constructionStandards: store.constructionStandards,
+          };
+
+          // Run expert gap analysis to determine what's missing
+          return await enrichmentService.enrichAnalysis(
+            baselineReconciliationResult.enrichedLineItems,
+            enrichmentContext,
+            (progress: number) => updateProgress(progress, this.processingSteps[3].weight, 3)
+          );
+        },
+        enableFallbacks ? () => baselineReconciliationResult : undefined
+      );
+
+      // Step 5: Drawing Analysis with Expert Context
       let drawingAnalysis;
       if (!skipGeometricAnalysis) {
         drawingAnalysis = await executeStepWithRetry(
-          this.processingSteps[2],
-          2,
+          this.processingSteps[4],
+          4,
           async () => {
             const enrichmentContext: EnrichmentContext = {
               projectDocuments: project.documents,
@@ -247,62 +308,84 @@ export class DocumentProcessingService {
               constructionStandards: store.constructionStandards,
             };
 
+            // Now run drawing analysis with expert context from gap analysis
             return await drawingUnderstandingService.analyzeDocument(
               document,
               enrichmentContext,
-              (progress) => updateProgress(progress, this.processingSteps[2].weight, 2)
+              (progress) => updateProgress(progress, this.processingSteps[4].weight, 4)
             );
           },
           enableFallbacks ? () => this.createMinimalDrawingAnalysis(document) : undefined
         );
-       } else {
-         drawingAnalysis = this.createMinimalDrawingAnalysis(document);
-         updateProgress(100, this.processingSteps[2].weight, 2);
-       }
+      } else {
+        drawingAnalysis = this.createMinimalDrawingAnalysis(document);
+        updateProgress(100, this.processingSteps[4].weight, 4);
+      }
 
-       // Backfill/normalize levels on baseline items using drawing pages
-       try {
-         const sheetLevelMap = new Map<string, string>();
-         for (const p of (drawingAnalysis?.pages || [])) {
-           if (p?.sheetId) {
-             sheetLevelMap.set(p.sheetId, inferLevelFromSheet(p.sheetId, p.title));
-           }
-         }
-         for (const item of analysisResult.lineItems) {
-           const current = String(item.context?.level || "UNKNOWN");
-           const normalized = normalizeLevel(current);
-           const sheet = item.context?.sheetRef || "";
-           const inferred = sheet && sheetLevelMap.has(sheet) ? sheetLevelMap.get(sheet)! : normalizeLevel(sheet);
-           if (normalized === "UNKNOWN" || (normalized === "GROUND FLOOR" && inferred !== "UNKNOWN" && inferred !== "GROUND FLOOR")) {
-             (item as any).context.level = inferred;
-           }
-         }
-       } catch {}
+      // Backfill/normalize levels on baseline items using drawing pages
+      try {
+        const sheetLevelMap = new Map<string, string>();
+        for (const p of (drawingAnalysis?.pages || [])) {
+          if (p?.sheetId) {
+            sheetLevelMap.set(p.sheetId, inferLevelFromSheet(p.sheetId, p.title));
+          }
+        }
+        for (const item of gapAnalysisResult.enrichedLineItems) {
+          const current = String(item.context?.level || "UNKNOWN");
+          const normalized = normalizeLevel(current);
+          const sheet = item.context?.sheetRef || "";
+          const inferred = sheet && sheetLevelMap.has(sheet) ? sheetLevelMap.get(sheet)! : normalizeLevel(sheet);
+          if (normalized === "UNKNOWN" || (normalized === "GROUND FLOOR" && inferred !== "UNKNOWN" && inferred !== "GROUND FLOOR")) {
+            (item as any).context.level = inferred;
+          }
+        }
+      } catch {}
+
+      // Step 6: Advanced Reasoning with Drawing Data
+      const advancedReasoningResult = await executeStepWithRetry(
+        this.processingSteps[5],
+        5,
+        async () => {
+          const enrichmentContext: EnrichmentContext = {
+            projectDocuments: project.documents,
+            baselineAnalysis: analysisResult,
+            constructionStandards: store.constructionStandards,
+          };
+
+          // Run advanced reasoning to fill gaps using expert knowledge and drawing data
+          return await enrichmentService.enrichAnalysis(
+            gapAnalysisResult.enrichedLineItems,
+            enrichmentContext,
+            (progress: number) => updateProgress(progress, this.processingSteps[5].weight, 5)
+          );
+        },
+        enableFallbacks ? () => gapAnalysisResult : undefined
+      );
  
-       // Step 4: Data Integration
+       // Step 7: Data Integration
        const enrichedLineItems = await executeStepWithRetry(
 
-        this.processingSteps[3],
-        3,
+        this.processingSteps[6],
+        6,
         async () => {
           return this.mergeGeometricData(
-            analysisResult.lineItems,
+            advancedReasoningResult.enrichedLineItems,
             drawingAnalysis,
             document
           );
         },
-        enableFallbacks ? () => analysisResult.lineItems : undefined
+        enableFallbacks ? () => advancedReasoningResult.enrichedLineItems : undefined
       );
 
-       // Step 5: Quality Validation
+       // Step 8: Quality Validation
        const { validationFlags, adjustedLineItems } = await executeStepWithRetry(
-         this.processingSteps[4],
-         4,
+         this.processingSteps[7],
+         7,
          async () => {
            // Run material validation
            const validationReports = await materialValidationService.validateMaterials(
              enrichedLineItems,
-             (progress) => updateProgress(progress * 0.7, this.processingSteps[4].weight, 4)
+             (progress) => updateProgress(progress * 0.7, this.processingSteps[7].weight, 7)
            );
 
            // Apply confidence adjustments
@@ -327,7 +410,7 @@ export class DocumentProcessingService {
            const allValidationFlags = validationReports.flatMap((r: any) => r.flags);
            
            // Run legacy validation
-           updateProgress(70, this.processingSteps[4].weight, 4);
+           updateProgress(70, this.processingSteps[7].weight, 7);
            const legacyFlags = this.validateMaterialCapture(adjustedItems, drawingAnalysis);
            
            return {
@@ -338,7 +421,7 @@ export class DocumentProcessingService {
          enableFallbacks ? () => ({ validationFlags: [], adjustedLineItems: enrichedLineItems }) : undefined
        );
 
-       // Step 6: Expert Decisions (optional)
+       // Step 9: Expert Decisions (optional)
        const settings = useSettingsStore.getState();
         let finalLineItems = adjustedLineItems;
         let decisionFlags: any[] = [];
@@ -349,8 +432,8 @@ export class DocumentProcessingService {
 
        if (settings.enableAutoDecisions) {
          const expertResult = await executeStepWithRetry(
-           this.processingSteps[5],
-           5,
+           this.processingSteps[8],
+           8,
            async () => {
              const ctx: EnrichmentContext = {
                projectDocuments: project.documents,
@@ -368,7 +451,7 @@ export class DocumentProcessingService {
          confidenceBump = expertResult.confidenceDelta || 0;
         } else {
           // If disabled, mark step complete without changes
-          updateProgress(100, this.processingSteps[5].weight, 5);
+          updateProgress(100, this.processingSteps[8].weight, 8);
         }
 
         // Coverage flag: detect missing levels
@@ -408,19 +491,18 @@ export class DocumentProcessingService {
          project: analysisResult.projectInfo,
          wallTypes: [],
          lineItems: finalLineItems,
-         connectorSchedules: [],
-         fastenerSchedules: [],
-         joistSystems: [],
-         roofFraming: [],
-         sheathingSystems: [],
+         connectorSchedules: analysisResult.connectorSchedules || [],
+         fastenerSchedules: analysisResult.fastenerSchedules || [],
+         joistSystems: analysisResult.joistSystems || [],
+         roofFraming: analysisResult.roofFraming || [],
+         sheathingSystems: analysisResult.sheathingSystems || [],
          flags: [
            ...analysisResult.flags,
            ...(drawingAnalysis?.flags || []),
-            ...validationFlags,
-            ...decisionFlags,
-            ...coverageFlags,
-            ...this.createProcessingFlags(processingErrors),
-
+           ...validationFlags,
+           ...decisionFlags,
+           ...coverageFlags,
+           ...this.createProcessingFlags(processingErrors),
            {
              type: "PROCESSING_COMPLETE" as any,
              message: `Document processing completed ${processingErrors.length > 0 ? "with warnings" : "successfully"}`,
@@ -429,7 +511,7 @@ export class DocumentProcessingService {
              resolved: true,
            } as any
          ],
-         confidence: Math.min(1, baseConfidence + confidenceBump),
+         confidence: Math.min(1, baseConfidence + confidenceBump + (advancedReasoningResult.confidence * 0.1)),
          decisions: decisionRecords,
        };
 

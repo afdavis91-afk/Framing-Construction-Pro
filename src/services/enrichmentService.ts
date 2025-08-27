@@ -37,19 +37,28 @@ export class EnrichmentService {
 
   constructor() {
     this.modules = [
+      // Phase 1: Baseline text analysis
       new SpecHarvesterModule(),
       new ScheduleExtractorModule(),
       new CalloutResolverModule(),
       new SystemsLinkerModule(),
+      
+      // Phase 2: Baseline reconciliation
+      new BaselineReconciliationModule(),
+      
+      // Phase 3: Expert gap analysis
+      new ExpertGapAnalysisModule(),
+      
+      // Phase 4: Drawing analysis with context
+      new DrawingPageClassifierModule(),
+      new GeometryExtractionModule(),
+      new VisionEnrichmentModule(),
+      
+      // Phase 5: Advanced reasoning with drawing data
+      new AdvancedReasoningModule(),
       new HangerAndBlockingEnricherModule(),
       new SheathingFastenerEnricherModule(),
       new ConnectorScheduleMergerModule(),
-      // Vision-based enrichment
-      new VisionEnrichmentModule(),
-      // Drawing understanding modules
-      new DrawingPageClassifierModule(),
-      new GeometryExtractionModule(),
-      new BaselineReconciliationModule(),
     ];
   }
 
@@ -1251,6 +1260,307 @@ class BaselineReconciliationModule implements EnrichmentModule {
     }
 
     return conflicts;
+  }
+}
+
+// Expert Gap Analysis Module - Identifies missing materials and specifications
+class ExpertGapAnalysisModule implements EnrichmentModule {
+  name = "ExpertGapAnalysis";
+
+  async process(
+    lineItems: TakeoffLineItem[],
+    context: EnrichmentContext,
+    onProgress?: (progress: number) => void
+  ): Promise<EnrichmentResult> {
+    const enriched = [...lineItems];
+    const flags: TakeoffFlag[] = [];
+    let gapsIdentified = 0;
+
+    onProgress?.(20);
+
+    // Analyze baseline reconciliation results to identify gaps
+    for (let i = 0; i < lineItems.length; i++) {
+      const item = lineItems[i];
+      const gaps = this.identifyGaps(item, context);
+      
+      if (gaps.length > 0) {
+        const idx = enriched.findIndex(e => e.itemId === item.itemId);
+        if (idx !== -1) {
+          enriched[idx] = {
+            ...enriched[idx],
+            enrichmentData: {
+              specCandidates: enriched[idx].enrichmentData?.specCandidates || [],
+              scheduleCandidates: enriched[idx].enrichmentData?.scheduleCandidates || [],
+              calloutResolutions: enriched[idx].enrichmentData?.calloutResolutions || [],
+              confidenceBoost: (enriched[idx].enrichmentData?.confidenceBoost || 0) + 0.05,
+              enrichmentFlags: enriched[idx].enrichmentData?.enrichmentFlags || [],
+              identifiedGaps: gaps,
+              gapAnalysisFlags: gaps.map(gap => ({
+                type: "MISSING_INFO" as const,
+                message: gap.description,
+                severity: gap.severity,
+                sheets: [],
+                moduleSource: this.name,
+                resolved: false,
+                suggestedAction: gap.suggestedAction,
+              })),
+            },
+          };
+          gapsIdentified++;
+        }
+      }
+      
+      onProgress?.(20 + ((i + 1) / lineItems.length) * 70);
+    }
+
+    onProgress?.(100);
+
+    return {
+      enrichedLineItems: enriched,
+      flags,
+      confidence: gapsIdentified / Math.max(1, lineItems.length),
+    };
+  }
+
+  private identifyGaps(item: TakeoffLineItem, context: EnrichmentContext): Array<{
+    field: string;
+    description: string;
+    severity: "low" | "medium" | "high";
+    suggestedAction: string;
+  }> {
+    const gaps: Array<{
+      field: string;
+      description: string;
+      severity: "low" | "medium" | "high";
+      suggestedAction: string;
+    }> = [];
+
+    // Check for missing material specifications
+    if (!item.material.spec || item.material.spec === "Unknown") {
+      gaps.push({
+        field: "material.spec",
+        description: "Missing material specification - need drawing analysis to determine size",
+        severity: "high",
+        suggestedAction: "Analyze drawings for material dimensions and specifications"
+      });
+    }
+
+    if (!item.material.grade) {
+      gaps.push({
+        field: "material.grade",
+        description: "Missing material grade - need to determine structural requirements",
+        severity: "medium",
+        suggestedAction: "Check specifications or apply default structural grade"
+      });
+    }
+
+    if (!item.material.species) {
+      gaps.push({
+        field: "material.species",
+        description: "Missing wood species - need to determine regional availability",
+        severity: "low",
+        suggestedAction: "Apply regional default species (SPF, Douglas Fir, etc.)"
+      });
+    }
+
+    // Check for missing construction details
+    if (item.context.scope.toLowerCase().includes("wall") && !item.material.nailingPattern) {
+      gaps.push({
+        field: "material.nailingPattern",
+        description: "Missing nailing pattern for sheathing - need code compliance details",
+        severity: "medium",
+        suggestedAction: "Check building code tables or apply typical residential patterns"
+      });
+    }
+
+    if (item.context.scope.toLowerCase().includes("header") && !item.material.bearingLength) {
+      gaps.push({
+        field: "material.bearingLength",
+        description: "Missing header bearing length - need structural analysis",
+        severity: "high",
+        suggestedAction: "Calculate from wall thickness or apply code minimums"
+      });
+    }
+
+    // Check for missing quantities or measurements
+    if (item.qty <= 0 || !item.qty) {
+      gaps.push({
+        field: "qty",
+        description: "Missing or invalid quantity - need geometric analysis",
+        severity: "high",
+        suggestedAction: "Measure from drawings or calculate from dimensions"
+      });
+    }
+
+    return gaps;
+  }
+}
+
+// Advanced Reasoning Module - Uses expert knowledge to fill gaps
+class AdvancedReasoningModule implements EnrichmentModule {
+  name = "AdvancedReasoning";
+
+  async process(
+    lineItems: TakeoffLineItem[],
+    context: EnrichmentContext,
+    onProgress?: (progress: number) => void
+  ): Promise<EnrichmentResult> {
+    const enriched = [...lineItems];
+    const flags: TakeoffFlag[] = [];
+    let reasoningApplied = 0;
+
+    onProgress?.(20);
+
+    // Apply expert reasoning to fill identified gaps
+    for (let i = 0; i < lineItems.length; i++) {
+      const item = lineItems[i];
+      const reasoning = this.applyExpertReasoning(item, context);
+      
+      if (reasoning.applied) {
+        const idx = enriched.findIndex(e => e.itemId === item.itemId);
+        if (idx !== -1) {
+          enriched[idx] = {
+            ...enriched[idx],
+            material: { ...enriched[idx].material, ...reasoning.materialUpdates },
+            context: { ...enriched[idx].context, ...reasoning.contextUpdates },
+            assumptions: [...enriched[idx].assumptions, ...reasoning.assumptions],
+            enrichmentData: {
+              specCandidates: enriched[idx].enrichmentData?.specCandidates || [],
+              scheduleCandidates: enriched[idx].enrichmentData?.scheduleCandidates || [],
+              calloutResolutions: enriched[idx].enrichmentData?.calloutResolutions || [],
+              confidenceBoost: (enriched[idx].enrichmentData?.confidenceBoost || 0) + reasoning.confidenceBoost,
+              enrichmentFlags: enriched[idx].enrichmentData?.enrichmentFlags || [],
+              identifiedGaps: enriched[idx].enrichmentData?.identifiedGaps || [],
+              gapAnalysisFlags: enriched[idx].enrichmentData?.gapAnalysisFlags || [],
+              expertReasoning: reasoning.reasoning,
+            },
+          };
+          reasoningApplied++;
+        }
+      }
+      
+      onProgress?.(20 + ((i + 1) / lineItems.length) * 70);
+    }
+
+    onProgress?.(100);
+
+    return {
+      enrichedLineItems: enriched,
+      flags,
+      confidence: reasoningApplied / Math.max(1, lineItems.length),
+    };
+  }
+
+  private applyExpertReasoning(
+    item: TakeoffLineItem, 
+    context: EnrichmentContext
+  ): {
+    applied: boolean;
+    materialUpdates: Partial<{
+      spec: string;
+      grade: string;
+      species: string;
+      edgeSpacing: string;
+      fieldSpacing: string;
+      bearingLength: number;
+      cornerStuds: number;
+      tIntersectionStuds: number;
+    }>;
+    contextUpdates: any;
+    assumptions: string[];
+    reasoning: string[];
+    confidenceBoost: number;
+  } {
+    const result = {
+      applied: false,
+      materialUpdates: {} as Partial<{
+        spec: string;
+        grade: string;
+        species: string;
+        edgeSpacing: string;
+        fieldSpacing: string;
+        bearingLength: number;
+        cornerStuds: number;
+        tIntersectionStuds: number;
+      }>,
+      contextUpdates: {},
+      assumptions: [] as string[],
+      reasoning: [] as string[],
+      confidenceBoost: 0,
+    };
+
+    const scope = item.context.scope.toLowerCase();
+    const gaps = item.enrichmentData?.identifiedGaps || [];
+
+    // Apply expert reasoning for each identified gap
+    gaps.forEach(gap => {
+      switch (gap.field) {
+        case "material.spec":
+          if (scope.includes("stud")) {
+            result.materialUpdates.spec = "2x4";
+            result.assumptions.push("Applied typical stud size 2x4 based on scope");
+            result.reasoning.push("Light framing typically uses 2x4 studs unless specified otherwise");
+            result.confidenceBoost += 0.1;
+          } else if (scope.includes("plate")) {
+            result.materialUpdates.spec = "2x4";
+            result.assumptions.push("Applied typical plate size 2x4");
+            result.reasoning.push("Plates typically match stud dimensions");
+            result.confidenceBoost += 0.1;
+          }
+          break;
+
+        case "material.grade":
+          result.materialUpdates.grade = "No.2";
+          result.assumptions.push("Applied default structural grade No.2");
+          result.reasoning.push("No.2 grade is standard for structural framing");
+          result.confidenceBoost += 0.05;
+          break;
+
+        case "material.species":
+          result.materialUpdates.species = "SPF";
+          result.assumptions.push("Applied regional default species SPF");
+          result.reasoning.push("SPF (Spruce-Pine-Fir) is widely available and cost-effective");
+          result.confidenceBoost += 0.05;
+          break;
+
+        case "material.nailingPattern":
+          if (scope.includes("sheathing")) {
+            result.materialUpdates.edgeSpacing = "6\"";
+            result.materialUpdates.fieldSpacing = "12\"";
+            result.assumptions.push("Applied typical sheathing nailing pattern");
+            result.reasoning.push("6\" edge, 12\" field spacing is standard residential code requirement");
+            result.confidenceBoost += 0.1;
+          }
+          break;
+
+        case "material.bearingLength":
+          result.materialUpdates.bearingLength = 1.5;
+          result.assumptions.push("Applied minimum header bearing length 1.5\"");
+          result.reasoning.push("Minimum bearing length per building code requirements");
+          result.confidenceBoost += 0.15;
+          break;
+      }
+    });
+
+    // Apply advanced construction logic
+    if (scope.includes("corner") && !item.cornerStuds) {
+      result.materialUpdates.cornerStuds = 3;
+      result.assumptions.push("Applied 3-stud corner configuration");
+      result.reasoning.push("3-stud corners provide proper nailing surface for intersecting walls");
+      result.confidenceBoost += 0.1;
+    }
+
+    if (scope.includes("t-intersection") && !item.tIntersectionStuds) {
+      result.materialUpdates.tIntersectionStuds = 2;
+      result.assumptions.push("Applied 2-stud T-intersection configuration");
+      result.reasoning.push("2-stud T-intersections provide adequate nailing surface");
+      result.confidenceBoost += 0.1;
+    }
+
+    result.applied = Object.keys(result.materialUpdates).length > 0 || 
+                    Object.keys(result.contextUpdates).length > 0;
+
+    return result;
   }
 }
 

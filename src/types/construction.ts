@@ -229,6 +229,15 @@ export interface EnrichmentData {
   calloutResolutions: CalloutResolution[];
   confidenceBoost: number;
   enrichmentFlags: EnrichmentFlag[];
+  // New fields for expert gap analysis and advanced reasoning
+  identifiedGaps?: Array<{
+    field: string;
+    description: string;
+    severity: "low" | "medium" | "high";
+    suggestedAction: string;
+  }>;
+  gapAnalysisFlags?: TakeoffFlag[];
+  expertReasoning?: string[];
 }
 
 export interface SpecCandidate {

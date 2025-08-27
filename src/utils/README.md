@@ -107,3 +107,4 @@ npm test src/test/level-normalizer.test.ts
 - **Efficient scoring** with minimal memory allocation
 - **Deterministic results** for consistent behavior
 - **Handles edge cases** gracefully without crashes
+
