@@ -402,72 +402,84 @@ export default function TakeoffResultsScreen() {
         <View className="p-4">
           <Text className="text-lg font-semibold text-gray-900 mb-3">Flags & Issues</Text>
            {flagsView.map((flag, index) => (
-            <View 
-              key={index}
-              className={`p-3 rounded-lg mb-2 border ${
-                flag.severity === "critical" 
-                  ? "bg-red-50 border-red-200"
-                  : flag.severity === "high"
-                  ? "bg-orange-50 border-orange-200"
-                  : flag.severity === "medium"
-                  ? "bg-yellow-50 border-yellow-200"
-                  : "bg-blue-50 border-blue-200"
-              }`}
-            >
+             <View 
+               key={index}
+               className={`p-3 rounded-lg mb-2 border ${
+                 flag.type === "ASSUMPTION"
+                   ? "bg-green-50 border-green-200"
+                   : flag.severity === "critical" 
+                   ? "bg-red-50 border-red-200"
+                   : flag.severity === "high"
+                   ? "bg-orange-50 border-orange-200"
+                   : flag.severity === "medium"
+                   ? "bg-yellow-50 border-yellow-200"
+                   : "bg-blue-50 border-blue-200"
+               }`}
+             >
               <View className="flex-row items-start">
-                <Ionicons 
-                  name={
-                    flag.severity === "critical" || flag.severity === "high"
-                      ? "warning"
-                      : "information-circle"
-                  }
-                  size={20}
-                  color={
-                    flag.severity === "critical" 
-                      ? "#EF4444"
-                      : flag.severity === "high"
-                      ? "#F97316"
-                      : flag.severity === "medium"
-                      ? "#EAB308"
-                      : "#3B82F6"
-                  }
-                />
+                 <Ionicons 
+                   name={
+                     flag.type === "ASSUMPTION"
+                       ? "bulb-outline"
+                       : flag.severity === "critical" || flag.severity === "high"
+                       ? "warning"
+                       : "information-circle"
+                   }
+                   size={20}
+                   color={
+                     flag.type === "ASSUMPTION"
+                       ? "#10B981"
+                       : flag.severity === "critical" 
+                       ? "#EF4444"
+                       : flag.severity === "high"
+                       ? "#F97316"
+                       : flag.severity === "medium"
+                       ? "#EAB308"
+                       : "#3B82F6"
+                   }
+                 />
                 <View className="flex-1 ml-2">
-                  <Text className={`font-medium ${
-                    flag.severity === "critical" 
-                      ? "text-red-800"
-                      : flag.severity === "high"
-                      ? "text-orange-800"
-                      : flag.severity === "medium"
-                      ? "text-yellow-800"
-                      : "text-blue-800"
-                  }`}>
-                    {flag.type.replace(/_/g, " ")}
-                  </Text>
-                  <Text className={`text-sm mt-1 ${
-                    flag.severity === "critical" 
-                      ? "text-red-700"
-                      : flag.severity === "high"
-                      ? "text-orange-700"
-                      : flag.severity === "medium"
-                      ? "text-yellow-700"
-                      : "text-blue-700"
-                  }`}>
-                    {flag.message}
-                  </Text>
-                  {Array.isArray(flag.sheets) && flag.sheets.length > 0 && (
-                    <Text className={`text-xs mt-1 ${
-                      flag.severity === "critical" 
-                        ? "text-red-600"
-                        : flag.severity === "high"
-                        ? "text-orange-600"
-                        : flag.severity === "medium"
-                        ? "text-yellow-600"
-                        : "text-blue-600"
-                    }`}>
-                      Sheets: {(flag.sheets || []).join(", ")}
-                    </Text>
-                  )}
+                   <Text className={`font-medium ${
+                     flag.type === "ASSUMPTION"
+                       ? "text-green-800"
+                       : flag.severity === "critical" 
+                       ? "text-red-800"
+                       : flag.severity === "high"
+                       ? "text-orange-800"
+                       : flag.severity === "medium"
+                       ? "text-yellow-800"
+                       : "text-blue-800"
+                   }`}>
+                     {flag.type === "ASSUMPTION" ? "Intelligent Assumption" : flag.type.replace(/_/g, " ")}
+                   </Text>
+                   <Text className={`text-sm mt-1 ${
+                     flag.type === "ASSUMPTION"
+                       ? "text-green-700"
+                       : flag.severity === "critical" 
+                       ? "text-red-700"
+                       : flag.severity === "high"
+                       ? "text-orange-700"
+                       : flag.severity === "medium"
+                       ? "text-yellow-700"
+                       : "text-blue-700"
+                   }`}>
+                     {flag.message}
+                   </Text>
+                   {Array.isArray(flag.sheets) && flag.sheets.length > 0 && (
+                     <Text className={`text-xs mt-1 ${
+                       flag.type === "ASSUMPTION"
+                         ? "text-green-600"
+                         : flag.severity === "critical" 
+                         ? "text-red-600"
+                         : flag.severity === "high"
+                         ? "text-orange-600"
+                         : flag.severity === "medium"
+                         ? "text-yellow-600"
+                         : "text-blue-600"
+                     }`}>
+                       {flag.type === "ASSUMPTION" ? "Applied to: " : "Sheets: "}{(flag.sheets || []).join(", ")}
+                     </Text>
+                   )}
                 </View>
               </View>
             </View>

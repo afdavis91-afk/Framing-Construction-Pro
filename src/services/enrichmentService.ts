@@ -15,6 +15,7 @@ import {
 } from "../types/construction";
 import { drawingUnderstandingService } from "./drawingUnderstandingService";
 import { VisionEnrichmentModule } from "./enrichmentService/vision";
+import { StructuralReasoningModule } from "./enrichmentService/structural/StructuralReasoningModule";
 
 // Pipeline integration imports
 import { appendEvidence, appendInference, appendFlag, type MaybeCtx } from "../pipeline";
@@ -339,22 +340,78 @@ class ScheduleExtractorModule implements EnrichmentModule {
   ): Promise<EnrichmentResult> {
     onProgress?.(10);
 
-    const structuralDocs = context.projectDocuments.filter(
-      doc => doc.type === "structural" || doc.name.toLowerCase().includes("struct")
+    // Enhanced structural document detection
+    const structuralDocs = context.projectDocuments.filter(doc => 
+      doc.type === "structural" ||
+      doc.name.toLowerCase().includes("struct") ||
+      /S\d+/i.test(doc.name) || // S1, S2, S3, etc.
+      doc.name.toLowerCase().includes("framing") ||
+      doc.name.toLowerCase().includes("details") ||
+      doc.name.toLowerCase().includes("schedule") ||
+      doc.name.toLowerCase().includes("connection")
     );
 
+    // If no structural documents found, use structural reasoning instead of failing
     if (structuralDocs.length === 0) {
-      return {
-        enrichedLineItems: lineItems,
-        flags: [{
-          type: "MISSING_INFO",
-          message: "No structural documents found for schedule extraction",
-          severity: "medium",
-          sheets: [],
-          resolved: false,
-        }],
-        confidence: 0,
-      };
+      // Import and use structural reasoning module
+      const structuralReasoning = new StructuralReasoningModule();
+      
+      try {
+        const reasoningResult = await structuralReasoning.applyStructuralReasoning(lineItems, context);
+        
+        // Apply inferences to line items
+        const enrichedItems = lineItems.map(item => {
+        const itemInferences = reasoningResult.inferences.filter((inf: any) => 
+          inf.field.includes("material.") && inf.originalValue !== undefined
+        );
+          
+          if (itemInferences.length === 0) return item;
+          
+          const updatedMaterial = { ...item.material };
+          const newAssumptions = [...item.assumptions];
+          
+          itemInferences.forEach((inference: any) => {
+            const field = inference.field.replace("material.", "");
+            (updatedMaterial as any)[field] = inference.inferredValue;
+            newAssumptions.push(...inference.assumptions);
+          });
+          
+          return {
+            ...item,
+            material: updatedMaterial,
+            assumptions: newAssumptions,
+            confidence: Math.min(item.confidence + 0.1, 0.95) // Slight confidence boost for reasoning
+          };
+        });
+        
+        return {
+          enrichedLineItems: enrichedItems,
+          flags: [
+            ...reasoningResult.flags,
+            {
+              type: "ASSUMPTION",
+              message: `Applied structural reasoning: ${reasoningResult.assumptionsApplied} assumptions made for missing S-series information`,
+              severity: "low",
+              sheets: ["All"],
+              resolved: false,
+            }
+          ],
+          confidence: reasoningResult.confidence,
+        };
+      } catch (error) {
+        // Fallback to original behavior if reasoning fails
+        return {
+          enrichedLineItems: lineItems,
+          flags: [{
+            type: "MISSING_INFO",
+            message: "No structural documents found and reasoning failed. Cannot extract header schedules, connector details, or nailing patterns.",
+            severity: "medium",
+            sheets: ["All"],
+            resolved: false,
+          }],
+          confidence: 0,
+        };
+      }
     }
 
     onProgress?.(50);
@@ -1234,8 +1291,10 @@ class BaselineReconciliationModule implements EnrichmentModule {
     });
 
     if (relevantEntities.length === 0) {
-      return result;
-    }
+    return result;
+  }
+
+
 
     // Reconcile wall quantities
     if (item.context.scope.toLowerCase().includes("wall")) {
@@ -1556,6 +1615,35 @@ class AdvancedReasoningModule implements EnrichmentModule {
             result.assumptions.push("Applied typical plate size 2x4");
             result.reasoning.push("Plates typically match stud dimensions");
             result.confidenceBoost += 0.1;
+          } else if (scope.includes("header")) {
+            // Infer header size from opening width if available
+            const openingWidth = this.extractOpeningWidthFromItem(item);
+            if (openingWidth && openingWidth <= 48) {
+              result.materialUpdates.spec = "2x8";
+              result.assumptions.push(`Applied 2x8 header for ${openingWidth}" opening`);
+              result.reasoning.push("2x8 header adequate for openings up to 4 feet");
+              result.confidenceBoost += 0.15;
+            } else if (openingWidth && openingWidth <= 72) {
+              result.materialUpdates.spec = "(2) 2x10";
+              result.assumptions.push(`Applied double 2x10 header for ${openingWidth}" opening`);
+              result.reasoning.push("Double 2x10 header required for openings 4-6 feet");
+              result.confidenceBoost += 0.15;
+            } else {
+              result.materialUpdates.spec = "2x8";
+              result.assumptions.push("Applied typical header size 2x8");
+              result.reasoning.push("2x8 header assumed for standard residential opening");
+              result.confidenceBoost += 0.1;
+            }
+          } else if (scope.includes("joist")) {
+            result.materialUpdates.spec = "2x10";
+            result.assumptions.push("Applied typical joist size 2x10");
+            result.reasoning.push("2x10 joists common for residential floor framing");
+            result.confidenceBoost += 0.1;
+          } else if (scope.includes("rafter")) {
+            result.materialUpdates.spec = "2x8";
+            result.assumptions.push("Applied typical rafter size 2x8");
+            result.reasoning.push("2x8 rafters adequate for most residential roof spans");
+            result.confidenceBoost += 0.1;
           }
           break;
 
@@ -1611,6 +1699,33 @@ class AdvancedReasoningModule implements EnrichmentModule {
                     Object.keys(result.contextUpdates).length > 0;
 
     return result;
+  }
+
+  /**
+   * Extract opening width from line item for header sizing
+   */
+  private extractOpeningWidthFromItem(item: TakeoffLineItem): number | null {
+    // Try to extract from material size
+    if (item.material.size) {
+      const match = item.material.size.match(/(\d+)['"]?\s*(?:x|\*|×)/);
+      if (match) return parseInt(match[1]);
+    }
+
+    // Try to extract from context or assumptions
+    const widthAssumption = item.assumptions.find(a => 
+      a.toLowerCase().includes("width") || a.toLowerCase().includes("span")
+    );
+    if (widthAssumption) {
+      const match = widthAssumption.match(/(\d+)['"]?/);
+      if (match) return parseInt(match[1]);
+    }
+
+    // Try to extract from scope description
+    const scope = item.context.scope.toLowerCase();
+    if (scope.includes("door")) return 36; // Standard door width
+    if (scope.includes("window")) return 48; // Typical window width
+    
+    return null;
   }
 }
 
