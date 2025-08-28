@@ -5,13 +5,13 @@ import { TakeoffLineItem } from "../types/construction";
 
 export const usePricingRunner = (projectId: string) => {
   const [isRunning, setIsRunning] = useState(false);
-  const { options, status, error, runPricing, clearError } = usePricingStore();
+  const { status, error, runPricing, clearError } = usePricingStore();
   
   const runPricingForProject = useCallback(async (lineItems: TakeoffLineItem[]) => {
     setIsRunning(true);
     try {
+      // Backend handles all options automatically - no user input needed
       await runPricing(projectId);
-      // TODO: Implement actual pricing logic using pricingOrchestrator
     } finally {
       setIsRunning(false);
     }
@@ -26,7 +26,6 @@ export const usePricingRunner = (projectId: string) => {
     isRunning,
     status,
     error,
-    options,
     runPricingForProject,
     cancelPricing,
     clearError

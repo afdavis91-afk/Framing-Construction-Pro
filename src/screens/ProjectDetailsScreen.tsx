@@ -19,7 +19,6 @@ import { ProjectDocument, DocumentType, StepTraceEvent } from "../types/construc
 import { documentProcessingService } from "../services/documentProcessingService";
 import { usePricingStore } from "../state/pricingStore";
 import { usePricingRunner } from "../hooks/usePricingRunner";
-import CostOptionsModal from "../components/CostOptionsModal";
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type ProjectDetailsRouteProp = RouteProp<RootStackParamList, "ProjectDetails">;
@@ -45,11 +44,10 @@ export default function ProjectDetailsScreen() {
   const [resultTitle, setResultTitle] = useState("");
   const [resultMessage, setResultMessage] = useState("");
   const [traceDocId, setTraceDocId] = useState<string | null>(null);
-  const [showCostOptionsModal, setShowCostOptionsModal] = useState(false);
   
   const project = projects.find(p => p.id === projectId);
   
-  // NEW: Pricing state
+  // NEW: Pricing state - Backend-driven, no user options
   const { lastResultByProject } = usePricingStore();
   const { isRunning, status, error, runPricingForProject } = usePricingRunner(projectId);
   
@@ -165,23 +163,22 @@ export default function ProjectDetailsScreen() {
     }
   };
   
-  // NEW: Pricing handlers
-  const handleRunPricing = () => {
-    if (!hasTakeoffs) return;
-    setShowCostOptionsModal(true);
-  };
-  
-  const handlePricingConfirm = async (options: any) => {
+  // NEW: Pricing handlers - Pure backend, no user options needed
+  const handleRunPricing = async () => {
+    if (!hasTakeoffs || isRunning) return;
+    
     try {
       // Get line items from latest takeoff
       const latestTakeoff = project?.takeoffs?.[0];
       if (!latestTakeoff?.lineItems) return;
       
+      // Run pricing with backend defaults - no user configuration needed
       await runPricingForProject(latestTakeoff.lineItems);
       
-      // Navigate to pricing results
+      // Navigate directly to pricing results
       navigation.navigate("ProjectPricing", { projectId });
     } catch (error) {
+      openResult("Pricing Failed", "Failed to run pricing analysis. Please try again.");
       console.error("Pricing failed:", error);
     }
   };
@@ -505,7 +502,7 @@ export default function ProjectDetailsScreen() {
                           </Text>
                         </View>
                         <Ionicons name="chevron-forward" size={18} color="#9CA3AF" className="ml-2" />
-                  </View>
+                      </View>
                     </View>
                   </Pressable>
                 ))}
@@ -541,9 +538,9 @@ export default function ProjectDetailsScreen() {
                   <View className="flex-row items-center">
                     <Ionicons name="calculator" size={24} color="#3B82F6" />
                     <View className="ml-3">
-                      <Text className="font-medium text-gray-900">Run Pricing</Text>
+                      <Text className="font-medium text-gray-900">Run Pricing Analysis</Text>
                       <Text className="text-sm text-gray-500">
-                        Analyze costs for {project?.takeoffs?.[0]?.lineItems?.length || 0} line items
+                        {isRunning ? "Analyzing costs..." : "AI-powered cost analysis with live pricing"}
                       </Text>
                     </View>
                   </View>
@@ -618,13 +615,6 @@ export default function ProjectDetailsScreen() {
           </View>
         </View>
       </Modal>
-
-      {/* NEW: Cost Options Modal */}
-      <CostOptionsModal
-        visible={showCostOptionsModal}
-        onClose={() => setShowCostOptionsModal(false)}
-        onConfirm={handlePricingConfirm}
-      />
 
       {/* Trace Details Modal */}
       <Modal
