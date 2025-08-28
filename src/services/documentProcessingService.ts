@@ -377,19 +377,48 @@ export class DocumentProcessingService {
         enableFallbacks ? () => advancedReasoningResult.enrichedLineItems : undefined
       );
 
+       // Assumptive Backfill (between integration and validation)
+       let afterBackfillItems = enrichedLineItems;
+       try {
+         const { enableAssumptiveBackfill } = await import("../pipeline/featureFlags");
+         if (enableAssumptiveBackfill()) {
+           const { backfillAssumptions } = await import("./enrichmentService/AssumptionBackfillModule");
+           const backfill = await backfillAssumptions(enrichedLineItems, {
+             wallTypes: analysisResult.wallTypes || [],
+             joistSystems: analysisResult.joistSystems || [],
+             roofFraming: analysisResult.roofFraming || [],
+             sheathingSystems: analysisResult.sheathingSystems || [],
+             standards: store.constructionStandards,
+           });
+           if (Array.isArray(backfill.assumedItems) && backfill.assumedItems.length > 0) {
+             afterBackfillItems = [...enrichedLineItems, ...backfill.assumedItems];
+             (analysisResult as any)._assumptionBackfillFlags = [
+               {
+                 type: "ASSUMPTION" as any,
+                 message: `Assumptive backfill added ${backfill.assumedItems.length} items across missing categories`,
+                 severity: "low",
+                 sheets: [],
+                 resolved: false,
+               },
+               ...backfill.flags,
+             ];
+           }
+         }
+       } catch {}
+
        // Step 8: Quality Validation
        const { validationFlags, adjustedLineItems } = await executeStepWithRetry(
          this.processingSteps[7],
          7,
          async () => {
            // Run material validation
-           const validationReports = await materialValidationService.validateMaterials(
-             enrichedLineItems,
-             (progress) => updateProgress(progress * 0.7, this.processingSteps[7].weight, 7)
-           );
+            const validationReports = await materialValidationService.validateMaterials(
+              afterBackfillItems,
+              (progress) => updateProgress(progress * 0.7, this.processingSteps[7].weight, 7)
+            );
 
            // Apply confidence adjustments
-           const adjustedItems = enrichedLineItems.map((item: any) => {
+            const adjustedItems = afterBackfillItems.map((item: any) => {
              const report = validationReports.find(r => r.itemId === item.itemId);
              if (report) {
                return {
@@ -418,7 +447,7 @@ export class DocumentProcessingService {
              adjustedLineItems: adjustedItems
            };
          },
-         enableFallbacks ? () => ({ validationFlags: [], adjustedLineItems: enrichedLineItems }) : undefined
+          enableFallbacks ? () => ({ validationFlags: [], adjustedLineItems: afterBackfillItems }) : undefined
        );
 
        // Step 9: Expert Decisions (optional)
@@ -496,13 +525,14 @@ export class DocumentProcessingService {
          joistSystems: analysisResult.joistSystems || [],
          roofFraming: analysisResult.roofFraming || [],
          sheathingSystems: analysisResult.sheathingSystems || [],
-         flags: [
-           ...analysisResult.flags,
-           ...(drawingAnalysis?.flags || []),
-           ...validationFlags,
-           ...decisionFlags,
-           ...coverageFlags,
-           ...this.createProcessingFlags(processingErrors),
+          flags: [
+            ...analysisResult.flags,
+            ...((analysisResult as any)._assumptionBackfillFlags || []),
+            ...(drawingAnalysis?.flags || []),
+            ...validationFlags,
+            ...decisionFlags,
+            ...coverageFlags,
+            ...this.createProcessingFlags(processingErrors),
            {
              type: "PROCESSING_COMPLETE" as any,
              message: `Document processing completed ${processingErrors.length > 0 ? "with warnings" : "successfully"}`,

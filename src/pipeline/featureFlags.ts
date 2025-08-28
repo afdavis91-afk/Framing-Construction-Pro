@@ -8,6 +8,7 @@ export class FeatureFlags {
     this.flags.set('enableAuditTrail', false);
     this.flags.set('useConflictResolver', false);
     this.flags.set('enableVisionStrategies', false);
+    this.flags.set('enableAssumptiveBackfill', true);
   }
 
   static getInstance(): FeatureFlags {
@@ -51,6 +52,7 @@ export class FeatureFlags {
     this.flags.set('enableAuditTrail', false);
     this.flags.set('useConflictResolver', false);
     this.flags.set('enableVisionStrategies', false);
+    this.flags.set('enableAssumptiveBackfill', true);
   }
 
   /**
@@ -70,6 +72,9 @@ export class FeatureFlags {
     if (process.env.FEATURE_ENABLE_VISION_STRATEGIES === 'true') {
       this.setFlag('enableVisionStrategies', true);
     }
+    if (process.env.FEATURE_ENABLE_ASSUMPTIVE_BACKFILL === 'true') {
+      this.setFlag('enableAssumptiveBackfill', true);
+    }
   }
 }
 
@@ -81,3 +86,4 @@ export const useNewLedger = () => featureFlags.isEnabled('useNewLedger');
 export const enableAuditTrail = () => featureFlags.isEnabled('enableAuditTrail');
 export const useConflictResolver = () => featureFlags.isEnabled('useConflictResolver');
 export const enableVisionStrategies = () => featureFlags.isEnabled('enableVisionStrategies');
+export const enableAssumptiveBackfill = () => featureFlags.isEnabled('enableAssumptiveBackfill');

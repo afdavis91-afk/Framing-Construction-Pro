@@ -1118,6 +1118,33 @@ export default function TakeoffResultsScreen() {
                 )}
               </View>
 
+              {/* Assumption Summary */}
+              <View className="mb-4">
+                <Text className="text-lg font-semibold text-gray-900 mb-2">Assumption Summary</Text>
+                {allItems.filter(it => (it.assumptions || []).length > 0).length === 0 ? (
+                  <Text className="text-sm text-gray-500">No assumed items</Text>
+                ) : (
+                  (() => {
+                    const counts = new Map<string, number>();
+                    allItems.forEach((it) => {
+                      if ((it.assumptions || []).length > 0) {
+                        const cat = getCategoryFromScope(it.context.scope).name;
+                        counts.set(cat, (counts.get(cat) || 0) + 1);
+                      }
+                    });
+                    return (
+                      <View className="flex-row flex-wrap gap-2">
+                        {Array.from(counts.entries()).map(([cat, n]) => (
+                          <View key={cat} className="px-2 py-1 rounded-full bg-yellow-50 border border-yellow-200">
+                            <Text className="text-xs text-yellow-700">{cat}: {n}</Text>
+                          </View>
+                        ))}
+                      </View>
+                    );
+                  })()
+                )}
+              </View>
+
               {/* Trace events */}
               <Text className="text-lg font-semibold text-gray-900 mb-2">Processing Trace</Text>
               {traceEvents.length === 0 ? (
