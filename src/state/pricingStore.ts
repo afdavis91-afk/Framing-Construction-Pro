@@ -5,6 +5,7 @@ import { providerRunner, PricingRequest, PricingResult as NewPricingResult } fro
 import { SpecKey, toStableKey } from "../pricing/SpecKey";
 import { Qty } from "../pricing/Uom";
 import { TakeoffLineItem } from "../types/construction";
+import { MaterialSpecNormalizer } from "../pricing/MaterialSpecNormalizer";
 
 export type CostOptions = {
   // Core pricing options
@@ -251,60 +252,119 @@ export const usePricingStore = create<PricingStore>()(
 
   // Helper function to convert TakeoffLineItem to SpecKey
   function lineItemToSpecKey(lineItem: TakeoffLineItem): SpecKey {
-    const spec = lineItem.material.spec.toLowerCase();
-    const scope = lineItem.material.spec.toLowerCase(); // Use material spec as scope
-  
-  // Determine material type
-  let mat: SpecKey["mat"] = "MISC";
-  if (spec.includes("2x") || spec.includes("stud") || spec.includes("plate")) {
-    mat = "LUMBER";
-  } else if (spec.includes("ply") || spec.includes("osb") || spec.includes("sheathing")) {
-    mat = "SHEATHING";
-  } else if (spec.includes("nail") || spec.includes("screw") || spec.includes("fastener")) {
-    mat = "FASTENER";
-  } else if (spec.includes("joist") || spec.includes("beam") || spec.includes("lvl")) {
-    mat = "ENGINEERED_LUMBER";
-  } else if (spec.includes("connector") || spec.includes("bracket")) {
-    mat = "CONNECTOR";
+    // First, normalize the material spec to get better parsing
+    const normalizedSpec = MaterialSpecNormalizer.normalizeSpec(lineItem.material.spec);
+    
+    // Log the normalization for debugging
+    console.log(`Normalizing material spec: "${lineItem.material.spec}" -> "${normalizedSpec.normalizedSpec}" (confidence: ${normalizedSpec.confidence})`);
+    
+    // Use the normalized spec for better parsing
+    const spec = normalizedSpec.normalizedSpec.toLowerCase();
+    const originalSpec = lineItem.material.spec.toLowerCase();
+    
+    // Determine material type based on normalized category
+    let mat: SpecKey["mat"] = "MISC";
+    switch (normalizedSpec.category) {
+      case "lumber":
+        mat = "LUMBER";
+        break;
+      case "sheathing":
+        mat = "SHEATHING";
+        break;
+      case "fastener":
+        mat = "FASTENER";
+        break;
+      case "connector":
+        mat = "CONNECTOR";
+        break;
+      case "engineered_lumber":
+        mat = "ENGINEERED_LUMBER";
+        break;
+      default:
+        // Fallback to original logic for edge cases
+        if (originalSpec.includes("2x") || originalSpec.includes("stud") || originalSpec.includes("plate")) {
+          mat = "LUMBER";
+        } else if (originalSpec.includes("ply") || originalSpec.includes("osb") || originalSpec.includes("sheathing")) {
+          mat = "SHEATHING";
+        } else if (originalSpec.includes("nail") || originalSpec.includes("screw") || originalSpec.includes("fastener")) {
+          mat = "FASTENER";
+        } else if (originalSpec.includes("joist") || originalSpec.includes("beam") || originalSpec.includes("lvl")) {
+          mat = "ENGINEERED_LUMBER";
+        } else if (originalSpec.includes("connector") || originalSpec.includes("bracket")) {
+          mat = "CONNECTOR";
+        }
+    }
+    
+    // Use normalized species if available, otherwise fallback to original logic
+    let species: SpecKey["species"] | undefined = normalizedSpec.species as SpecKey["species"];
+    if (!species) {
+      if (originalSpec.includes("spf")) species = "SPF";
+      else if (originalSpec.includes("df") || originalSpec.includes("douglas")) species = "DF";
+      else if (originalSpec.includes("syp") || originalSpec.includes("southern")) species = "SYP";
+      else if (originalSpec.includes("lvl")) species = "LVL";
+      else if (originalSpec.includes("psl")) species = "PSL";
+      else if (originalSpec.includes("glulam")) species = "GLULAM";
+    }
+    
+    // Use normalized dimensions for profile, otherwise fallback to original logic
+    let profile: SpecKey["profile"] | undefined;
+    if (normalizedSpec.dimensions.width && normalizedSpec.dimensions.height) {
+      const profileString = `${normalizedSpec.dimensions.width}x${normalizedSpec.dimensions.height}`;
+      // Only assign if it matches a valid profile type
+      if (["2x4", "2x6", "2x8", "2x10", "2x12"].includes(profileString)) {
+        profile = profileString as SpecKey["profile"];
+      }
+    }
+    
+    if (!profile) {
+      // Fallback to original logic
+      if (originalSpec.includes("2x4")) profile = "2x4";
+      else if (originalSpec.includes("2x6")) profile = "2x6";
+      else if (originalSpec.includes("2x8")) profile = "2x8";
+      else if (originalSpec.includes("2x10")) profile = "2x10";
+      else if (originalSpec.includes("2x12")) profile = "2x12";
+      else if (originalSpec.includes("i-joist")) profile = "I-JOIST";
+      else if (originalSpec.includes("ply")) profile = "PLY";
+      else if (originalSpec.includes("osb")) profile = "OSB";
+    }
+    
+    // Use normalized grade if available, otherwise fallback to original logic
+    let grade: SpecKey["grade"] | undefined = normalizedSpec.grade as SpecKey["grade"];
+    if (!grade) {
+      if (originalSpec.includes("stud")) grade = "STUD";
+      else if (originalSpec.includes("sel") || originalSpec.includes("select")) grade = "SEL";
+      else if (originalSpec.includes("struct") || originalSpec.includes("structural")) grade = "STRUCT1";
+      else grade = "STD";
+    }
+    
+    // Extract dimensions from normalized spec or fallback to original logic
+    let length_in: number | undefined;
+    if (normalizedSpec.dimensions.length) {
+      length_in = normalizedSpec.dimensions.length * 12; // Convert feet to inches
+    } else {
+      const lengthMatch = originalSpec.match(/(\d+)ft|(\d+)'|(\d+)"/);
+      length_in = lengthMatch ? parseInt(lengthMatch[1] || lengthMatch[2] || lengthMatch[3]) * 12 : undefined;
+    }
+    
+    // Extract additional dimensions if available
+    let thickness_in: number | undefined;
+    let width_in: number | undefined;
+    
+    if (normalizedSpec.dimensions.thickness) {
+      thickness_in = normalizedSpec.dimensions.thickness;
+    }
+    if (normalizedSpec.dimensions.width) {
+      width_in = normalizedSpec.dimensions.width;
+    }
+    
+    return {
+      mat,
+      species,
+      profile,
+      grade,
+      length_in,
+      thickness_in,
+      width_in,
+      region: "Denver-Aurora-Lakewood, CO" // Default region, should come from project
+    };
   }
-  
-  // Determine species
-  let species: SpecKey["species"] | undefined;
-  if (spec.includes("spf")) species = "SPF";
-  else if (spec.includes("df") || spec.includes("douglas")) species = "DF";
-  else if (spec.includes("syp") || spec.includes("southern")) species = "SYP";
-  else if (spec.includes("lvl")) species = "LVL";
-  else if (spec.includes("psl")) species = "PSL";
-  else if (spec.includes("glulam")) species = "GLULAM";
-  
-  // Determine profile
-  let profile: SpecKey["profile"] | undefined;
-  if (spec.includes("2x4")) profile = "2x4";
-  else if (spec.includes("2x6")) profile = "2x6";
-  else if (spec.includes("2x8")) profile = "2x8";
-  else if (spec.includes("2x10")) profile = "2x10";
-  else if (spec.includes("2x12")) profile = "2x12";
-  else if (spec.includes("i-joist")) profile = "I-JOIST";
-  else if (spec.includes("ply")) profile = "PLY";
-  else if (spec.includes("osb")) profile = "OSB";
-  
-  // Determine grade
-  let grade: SpecKey["grade"] | undefined;
-  if (spec.includes("stud")) grade = "STUD";
-  else if (spec.includes("sel") || spec.includes("select")) grade = "SEL";
-  else if (spec.includes("struct") || spec.includes("structural")) grade = "STRUCT1";
-  else grade = "STD";
-  
-  // Extract dimensions
-  const lengthMatch = spec.match(/(\d+)ft|(\d+)'|(\d+)"/);
-  const length_in = lengthMatch ? parseInt(lengthMatch[1] || lengthMatch[2] || lengthMatch[3]) * 12 : undefined;
-  
-  return {
-    mat,
-    species,
-    profile,
-    grade,
-    length_in,
-    region: "Denver-Aurora-Lakewood, CO" // Default region, should come from project
-  };
-}
