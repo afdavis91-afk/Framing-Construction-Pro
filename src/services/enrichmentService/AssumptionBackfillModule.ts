@@ -47,6 +47,14 @@ function getCategoryFromItem(item: any): string {
 
 function clamp01(n: number): number { return Math.max(0, Math.min(1, n)); }
 
+// Normalize a height that may be inches or feet. Heuristic: >30 assumed inches.
+function feetFromMaybeInches(h: any): { val: number; normalized: boolean; fromInches?: number } {
+  const num = Number(h);
+  if (!Number.isFinite(num) || num <= 0) return { val: 8, normalized: false };
+  if (num > 30) return { val: +(num / 12).toFixed(2), normalized: true, fromInches: num };
+  return { val: num, normalized: false };
+}
+
 export async function backfillAssumptions(
   items: TakeoffLineItem[],
   ctx: AssumptionBackfillContext
@@ -78,7 +86,9 @@ export async function backfillAssumptions(
           if (entity.type !== "wall") continue;
           const props = entity.properties || {};
           const L = Number(props.length || 0); // assume feet if provided
-          const H = Number(props.height || plateHeightDefault);
+          const rawH = (props.height != null ? props.height : plateHeightDefault);
+          const Hn = feetFromMaybeInches(rawH);
+          const H = Hn.val;
           if (!Number.isFinite(L) || L <= 0) continue;
 
           // Sheathing backfill if missing overall or sparse
@@ -99,13 +109,17 @@ export async function backfillAssumptions(
               assumptions: [
                 `Derived from S-wall centerline length ${L} ft`,
                 `Wall height ${H} ft (typical)`,
+                ...(Hn.normalized ? [`Interpreted wall height from inches to feet (${Hn.fromInches} in → ${H} ft)`] : []),
                 "No opening subtracts (unknown openings)",
               ],
-              confidence: clamp01(0.4),
+              confidence: clamp01(0.4 - (H < 6 || H > 20 ? 0.05 : 0)),
               evidenceRefs: [{ documentId: da.documentId, pageNumber: page.pageNumber, coordinates: entity.evidenceBox, description: "S-wall centerline extent" }],
             } as any;
             assumedItems.push(sheathing);
             createdSheathing++;
+            if (Hn.normalized) {
+              flags.push({ type: "ASSUMPTION" as any, message: `Normalized wall height from ${Hn.fromInches} in to ${H} ft on sheet ${sheetId}`, severity: "low", sheets: [sheetId], resolved: true });
+            }
           }
 
           // Plates backfill if plates generally missing
@@ -234,10 +248,13 @@ export async function backfillAssumptions(
     for (const stud of studItems) {
       const L = deriveWallLength(stud);
       if (L <= 0) continue;
-      const H = (ctx.wallTypes?.[0]?.typicalPlateHeight || plateHeightDefault) as number; // feet
+      const rawH = (ctx.wallTypes?.[0]?.typicalPlateHeight ?? plateHeightDefault);
+      const Hn = feetFromMaybeInches(rawH);
+      const H = Hn.val; // feet
       const area = Math.round(L * H * 100) / 100;
+      const wallKey = String(stud.context?.wallType || stud.context?.level || "GEN").replace(/[^A-Za-z0-9_-]/g, "");
       const sheathing: TakeoffLineItem = {
-        itemId: `SHEATHING_WALL_${stud.itemId}`,
+        itemId: `SHEATHING_WALL_OSB_716_${wallKey}`,
         uom: "SF",
         qty: area,
         material: {
@@ -250,14 +267,19 @@ export async function backfillAssumptions(
         context: { ...stud.context, scope: "sheathing" },
         assumptions: [
           `Wall height ${H} ft default`,
+          ...(Hn.normalized ? [`Interpreted wall height from inches to feet (${Hn.fromInches} in → ${H} ft)`] : []),
           "No opening subtracts (unknown openings)",
           "Sheet 4x8 equivalent; nailing 8d @ 6/12",
         ],
-        confidence: clamp01(0.4),
+        confidence: clamp01(0.4 - (H < 6 || H > 20 ? 0.05 : 0)),
         evidenceRefs: [],
       } as any;
       assumedItems.push(sheathing);
       created++;
+      if (Hn.normalized) {
+        const sheet = String(stud.context?.sheetRef || "");
+        flags.push({ type: "ASSUMPTION" as any, message: `Normalized wall height from ${Hn.fromInches} in to ${H} ft${sheet ? ` on sheet ${sheet}` : ""}`, severity: "low", sheets: sheet ? [sheet] : [], resolved: true });
+      }
     }
     if (created > 0) {
       flags.push({

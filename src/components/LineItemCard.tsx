@@ -17,6 +17,8 @@ export default function LineItemCard({
 }) {
   const [expanded, setExpanded] = useState(false);
 
+  const isSheathing = item.context.scope.toLowerCase().includes("sheathing") || /osb|plywood|sheathing/i.test(item.material.spec);
+ 
   const confidenceColor = item.confidence >= 0.8 ? "bg-green-500" : item.confidence >= 0.6 ? "bg-yellow-500" : "bg-red-500";
   const confidenceBadgeBg = item.confidence >= 0.8 ? "bg-green-100" : item.confidence >= 0.6 ? "bg-yellow-100" : "bg-red-100";
   const confidenceBadgeText = item.confidence >= 0.8 ? "text-green-700" : item.confidence >= 0.6 ? "text-yellow-700" : "text-red-700";
@@ -51,7 +53,7 @@ export default function LineItemCard({
 
         <Text className="text-sm text-gray-600 mb-2">
           {item.material.spec} {item.material.grade}
-          {item.material.species && ` ${item.material.species}`}
+          {!isSheathing && item.material.species && ` ${item.material.species}`}
           {item.material.treatment && ` (${item.material.treatment})`}
         </Text>
 
