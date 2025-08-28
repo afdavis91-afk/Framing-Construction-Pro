@@ -73,10 +73,10 @@ export class PricingOrchestrator {
   
   // Batch pricing for multiple line items
   async getBatchPricing(batchRequest: BatchPricingRequest): Promise<string> {
-    const requestId = this.generateRequestId();
+    const requestId = `batch_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     
-    // Initialize batch result
-    const batchResult: BatchPricingResult = {
+    this.requestQueue.set(requestId, batchRequest);
+    this.results.set(requestId, {
       requestId,
       status: "pending",
       progress: 0,
@@ -94,94 +94,80 @@ export class PricingOrchestrator {
           recommended: 0
         }
       }
-    };
+    });
     
-    this.requestQueue.set(requestId, batchRequest);
-    this.results.set(requestId, batchResult);
-    
-    // Process batch asynchronously
-    this.processBatchAsync(requestId, batchRequest, batchResult);
+    // Process in background
+    this.processBatchPricing(requestId);
     
     return requestId;
   }
   
-  // Get batch pricing status and results
-  getBatchResult(requestId: string): BatchPricingResult | null {
-    return this.results.get(requestId) || null;
-  }
-  
-  // Process batch pricing asynchronously
-  private async processBatchAsync(
-    _requestId: string,
-    batchRequest: BatchPricingRequest,
-    batchResult: BatchPricingResult
-  ): Promise<void> {
+  private async processBatchPricing(requestId: string): Promise<void> {
+    const request = this.requestQueue.get(requestId);
+    if (!request) return;
     
-    batchResult.status = "processing";
+    const result = this.results.get(requestId)!;
+    result.status = "processing";
     
-    const totalItems = batchRequest.lineItems.length;
-    let processedItems = 0;
-    
-    // Process items in chunks to avoid overwhelming APIs
-    const chunkSize = 5;
-    const chunks = this.chunkArray(batchRequest.lineItems, chunkSize);
-    
-    for (const chunk of chunks) {
-      const chunkPromises = chunk.map(async (lineItem) => {
+    try {
+      const comparisons: PricingComparison[] = [];
+      const errors: PricingError[] = [];
+      
+      for (let i = 0; i < request.lineItems.length; i++) {
         try {
-          const comparison = await this.getDualPricing(lineItem, batchRequest.preferences);
-          batchResult.results.push(comparison);
-          batchResult.summary.successfulItems++;
-          
-          // Update cost totals
-          batchResult.summary.totalEstimatedCost.liveRetail += comparison.liveRetail.bestQuote.totalPrice;
-          batchResult.summary.totalEstimatedCost.baseline += comparison.baseline.cciAdjustedPrice;
-          
-          const recommendedPrice = comparison.recommendation.preferredOption === "live_retail" 
-            ? comparison.liveRetail.bestQuote.totalPrice
-            : comparison.baseline.cciAdjustedPrice;
-          batchResult.summary.totalEstimatedCost.recommended += recommendedPrice;
-          
+          const comparison = await this.getDualPricing(request.lineItems[i], request.preferences);
+          comparisons.push(comparison);
+          result.summary.successfulItems++;
         } catch (error) {
-          const pricingError: PricingError = {
-            code: "NETWORK_ERROR",
+          errors.push({
+            code: "PRICING_FAILED",
             message: error instanceof Error ? error.message : "Unknown error",
-            retryable: true,
-            details: { lineItemId: lineItem.itemId }
-          };
-          
-          batchResult.errors.push(pricingError);
-          batchResult.summary.failedItems++;
+            retryable: true
+          });
+          result.summary.failedItems++;
         }
         
-        processedItems++;
-        batchResult.progress = processedItems / totalItems;
-      });
-      
-      await Promise.allSettled(chunkPromises);
-      
-      // Small delay between chunks to be respectful to APIs
-      if (chunks.indexOf(chunk) < chunks.length - 1) {
-        await new Promise(resolve => setTimeout(resolve, 1000));
+        result.progress = (i + 1) / request.lineItems.length;
+        this.results.set(requestId, result);
       }
+      
+      // Calculate summary
+      if (comparisons.length > 0) {
+        result.summary.averageConfidence = comparisons.reduce((sum, c) => sum + c.overallConfidence, 0) / comparisons.length;
+        
+        comparisons.forEach(c => {
+          result.summary.totalEstimatedCost.liveRetail += c.liveRetail.bestQuote.totalPrice;
+          result.summary.totalEstimatedCost.baseline += c.baseline.cciAdjustedPrice;
+          
+          const recommendedPrice = c.recommendation.preferredOption === "live_retail"
+            ? c.liveRetail.bestQuote.totalPrice
+            : c.baseline.cciAdjustedPrice;
+          result.summary.totalEstimatedCost.recommended += recommendedPrice;
+        });
+      }
+      
+      result.results = comparisons;
+      result.errors = errors;
+      result.status = "completed";
+      result.completedAt = new Date();
+      
+    } catch (error) {
+      result.status = "failed";
+      result.errors.push({
+        code: "BATCH_FAILED",
+        message: error instanceof Error ? error.message : "Unknown error",
+        retryable: false
+      });
     }
     
-    // Calculate average confidence
-    if (batchResult.results.length > 0) {
-      batchResult.summary.averageConfidence = 
-        batchResult.results.reduce((sum, result) => sum + result.overallConfidence, 0) / 
-        batchResult.results.length;
-    }
-    
-    batchResult.status = "completed";
-    batchResult.completedAt = new Date();
+    this.results.set(requestId, result);
   }
   
   private processLiveRetailQuotes(quotes: PriceQuote[]): LiveRetailPricing {
     if (quotes.length === 0) {
       return {
         quotes: [],
-        bestQuote: this.createEmptyQuote(),
+        bestQuote: null as any,
         averagePrice: 0,
         priceRange: { min: 0, max: 0 },
         marketAvailability: "unavailable",
@@ -191,80 +177,50 @@ export class PricingOrchestrator {
       };
     }
     
-    // Find best quote (lowest total price with good availability)
-    const availableQuotes = quotes.filter(q => 
-      q.availability === "in_stock" || q.availability === "limited"
+    const prices = quotes.map(q => q.unitPrice);
+    const bestQuote = quotes.reduce((best, current) => 
+      current.confidence > best.confidence ? current : best
     );
-    
-    const bestQuote = availableQuotes.length > 0 
-      ? availableQuotes.reduce((best, current) => 
-          current.totalPrice < best.totalPrice ? current : best
-        )
-      : quotes.reduce((best, current) => 
-          current.totalPrice < best.totalPrice ? current : best
-        );
-    
-    // Calculate metrics
-    const prices = quotes.map(q => q.totalPrice);
-    const averagePrice = prices.reduce((sum, price) => sum + price, 0) / prices.length;
-    const priceRange = {
-      min: Math.min(...prices),
-      max: Math.max(...prices)
-    };
-    
-    // Determine market availability
-    const inStockCount = quotes.filter(q => q.availability === "in_stock").length;
-    const limitedCount = quotes.filter(q => q.availability === "limited").length;
-    
-    let marketAvailability: "in_stock" | "limited" | "special_order" | "unavailable";
-    if (inStockCount > 0) marketAvailability = "in_stock";
-    else if (limitedCount > 0) marketAvailability = "limited";
-    else if (quotes.length > 0) marketAvailability = "special_order";
-    else marketAvailability = "unavailable";
-    
-    // Calculate overall confidence
-    const confidence = quotes.reduce((sum, quote) => sum + quote.confidence, 0) / quotes.length;
     
     return {
       quotes,
       bestQuote,
-      averagePrice,
-      priceRange,
-      marketAvailability,
-      confidence,
+      averagePrice: prices.reduce((sum, p) => sum + p, 0) / prices.length,
+      priceRange: {
+        min: Math.min(...prices),
+        max: Math.max(...prices)
+      },
+      marketAvailability: quotes.some(q => q.availability === "in_stock") ? "in_stock" : "limited",
+      confidence: bestQuote.confidence,
       lastUpdated: new Date(),
-      supplierCoverage: quotes.length / 3 // Assuming 3 target suppliers per region
+      supplierCoverage: quotes.length / Math.max(quotes.length, 1)
     };
   }
   
   private async processBaselineQuotes(quotes: PriceQuote[], request: DualPricingRequest): Promise<BaselinePricing> {
     if (quotes.length === 0) {
-      // Fallback baseline pricing
-      const category = categorizeMaterial(request.lineItem.itemId, request.lineItem.material);
-      const trends = rsMeansProvider.getMarketTrends(category);
-      
       return {
-        rsMeansPrice: 1.0,
-        cciAdjustedPrice: 1.0 * request.location.costIndex,
-        historicalTrend: trends,
+        rsMeansPrice: 0,
+        cciAdjustedPrice: 0,
+        historicalTrend: { direction: "stable", percentChange: 0, volatility: 0 },
         seasonalFactor: 1.0,
-        confidence: 0.5,
-        dataAge: 30,
+        confidence: 0,
+        dataAge: 0,
         source: "estimated"
       };
     }
     
-    const quote = quotes[0]; // Baseline provider returns single quote
-    const metadata = quote.metadata as any;
+    const quote = quotes[0]; // Baseline pricing typically has one quote
+    const cciAdjustment = getCostIndex(request.location.state, request.location.city);
     
     return {
-      rsMeansPrice: metadata?.rsMeansPrice || quote.unitPrice,
-      cciAdjustedPrice: quote.totalPrice,
-      historicalTrend: metadata?.historicalTrend || { direction: "stable", percentChange: 0, volatility: 0.1 },
-      seasonalFactor: metadata?.seasonalFactor || 1.0,
+      rsMeansPrice: quote.unitPrice,
+      cciAdjustedPrice: quote.unitPrice * cciAdjustment,
+      historicalTrend: { direction: "stable", percentChange: 0, volatility: 0.1 },
+      seasonalFactor: 1.0,
       confidence: quote.confidence,
-      dataAge: metadata?.dataAge || 30,
-      source: "historical"
+      dataAge: 30, // Assume 30 days for baseline
+      source: "rsmeans"
     };
   }
   
@@ -274,25 +230,29 @@ export class PricingOrchestrator {
     liveRetail: LiveRetailPricing,
     baseline: BaselinePricing
   ): PricingComparison {
+    const liveRetailTotal = liveRetail.bestQuote ? liveRetail.bestQuote.totalPrice : 0;
+    const baselineTotal = baseline.cciAdjustedPrice;
     
-    // Calculate delta
-    const livePrice = liveRetail.bestQuote.totalPrice || 0;
-    const baselinePrice = baseline.cciAdjustedPrice || 0;
+    let preferredOption: "live_retail" | "baseline" | "mixed" = "baseline";
+    let reasoning: string[] = [];
     
-    const delta = {
-      absolute: Math.abs(livePrice - baselinePrice),
-      percentage: baselinePrice > 0 ? ((livePrice - baselinePrice) / baselinePrice) * 100 : 0,
-      direction: livePrice > baselinePrice ? "live_higher" : 
-                 livePrice < baselinePrice ? "baseline_higher" : "equal"
-    } as const;
+    if (liveRetail.bestQuote && liveRetail.confidence > 0.8) {
+      if (liveRetailTotal < baselineTotal * 0.95) {
+        preferredOption = "live_retail";
+        reasoning.push("Live retail price is significantly lower than baseline");
+      } else if (liveRetail.confidence > baseline.confidence) {
+        preferredOption = "live_retail";
+        reasoning.push("Live retail has higher confidence than baseline");
+      }
+    }
     
-    // Generate recommendation
-    const recommendation = this.generateRecommendation(liveRetail, baseline, delta);
+    if (preferredOption === "baseline") {
+      reasoning.push("Baseline pricing selected as fallback");
+    }
     
-    // Calculate overall confidence
-    const overallConfidence = (liveRetail.confidence + baseline.confidence) / 2;
-
-    const category = categorizeMaterial(lineItem.itemId, lineItem.material);
+    const delta = liveRetailTotal - baselineTotal;
+    const deltaDirection: "live_higher" | "baseline_higher" | "equal" = 
+      Math.abs(delta) < 0.01 ? "equal" : delta > 0 ? "live_higher" : "baseline_higher";
     
     return {
       lineItemId: lineItem.itemId,
@@ -302,122 +262,28 @@ export class PricingOrchestrator {
       location,
       originalLineItem: {
         itemId: lineItem.itemId,
-        material: {
-          spec: lineItem.material.spec,
-          grade: lineItem.material.grade,
-          size: lineItem.material.size,
-          species: lineItem.material.species,
-          treatment: lineItem.material.treatment,
-        },
-        category,
+        material: lineItem.material
       },
       liveRetail,
       baseline,
-      delta,
-      recommendation,
-      overallConfidence,
+      delta: {
+        absolute: Math.abs(delta),
+        percentage: baselineTotal > 0 ? (Math.abs(delta) / baselineTotal) * 100 : 0,
+        direction: deltaDirection
+      },
+      recommendation: {
+        preferredOption,
+        reasoning,
+        riskFactors: [],
+        alternativeActions: []
+      },
+      overallConfidence: Math.max(liveRetail.confidence, baseline.confidence),
       timestamp: new Date()
     };
   }
   
-  private generateRecommendation(
-    liveRetail: LiveRetailPricing,
-    baseline: BaselinePricing,
-    delta: any
-  ): PricingRecommendation {
-    
-    const reasoning: string[] = [];
-    const riskFactors: string[] = [];
-    const alternativeActions: string[] = [];
-    
-    let preferredOption: "live_retail" | "baseline" | "mixed" = "mixed";
-    
-    // Decision logic
-    if (liveRetail.confidence > 0.8 && liveRetail.marketAvailability === "in_stock") {
-      if (delta.direction === "baseline_higher" || Math.abs(delta.percentage) < 10) {
-        preferredOption = "live_retail";
-        reasoning.push("Live retail pricing available with good confidence and availability");
-        if (delta.direction === "baseline_higher") {
-          reasoning.push(`Live retail is ${Math.abs(delta.percentage).toFixed(1)}% lower than baseline`);
-        }
-      }
-    }
-    
-    if (baseline.confidence > 0.85 && baseline.dataAge < 30) {
-      if (delta.direction === "live_higher" && Math.abs(delta.percentage) > 15) {
-        preferredOption = "baseline";
-        reasoning.push("Baseline pricing significantly lower with high confidence");
-        reasoning.push(`Baseline is ${Math.abs(delta.percentage).toFixed(1)}% lower than live retail`);
-      }
-    }
-    
-    // Risk factors
-    if (liveRetail.supplierCoverage < 0.5) {
-      riskFactors.push("Limited supplier coverage for live pricing");
-    }
-    
-    if (baseline.historicalTrend.volatility > 0.3) {
-      riskFactors.push("High price volatility in this material category");
-    }
-    
-    if (liveRetail.marketAvailability === "special_order") {
-      riskFactors.push("Material requires special order - extended lead times");
-    }
-    
-    // Alternative actions
-    if (Math.abs(delta.percentage) > 20) {
-      alternativeActions.push("Consider bulk purchasing to negotiate better pricing");
-    }
-    
-    if (liveRetail.marketAvailability !== "in_stock") {
-      alternativeActions.push("Check alternative suppliers or substitute materials");
-    }
-    
-    if (baseline.historicalTrend.direction === "up" && baseline.historicalTrend.percentChange > 10) {
-      alternativeActions.push("Consider accelerating purchase due to rising price trend");
-    }
-    
-    return {
-      preferredOption,
-      reasoning,
-      riskFactors,
-      alternativeActions
-    };
-  }
-  
-  private createEmptyQuote(): PriceQuote {
-    return {
-      supplierId: "none",
-      supplierName: "No Supplier",
-      materialSpec: "",
-      quantity: 0,
-      unit: "EA",
-      unitPrice: 0,
-      totalPrice: 0,
-      availability: "unavailable",
-      leadTime: 0,
-      validUntil: new Date(),
-      confidence: 0,
-      source: "estimated",
-      metadata: {}
-    };
-  }
-  
-  private chunkArray<T>(array: T[], chunkSize: number): T[][] {
-    const chunks: T[][] = [];
-    for (let i = 0; i < array.length; i += chunkSize) {
-      chunks.push(array.slice(i, i + chunkSize));
-    }
-    return chunks;
-  }
-  
-  private generateRequestId(): string {
-    return `pricing_${Date.now()}_${Math.random().toString(36).substring(2, 11)}`;
-  }
-  
-  // Utility methods
   async validateLocation(city: string, state: string): Promise<boolean> {
-    const costIndex = getCostIndex(city, state);
+    const costIndex = getCostIndex(state, city);
     const region = getRegionFromState(state);
     return costIndex > 0 && region !== null;
   }
@@ -453,12 +319,16 @@ export const pricingOrchestrator = new PricingOrchestrator();
 // Export utility functions
 export { 
   categorizeMaterial, 
-  normalizeMaterial, 
-  getWasteFactor, 
-  getCostIndex, 
-  getRegionFromState 
-} from "./catalog";
+  normalizeMaterial
+};
 
-export { liveRetailProvider } from "./providers/liveRetail";
-export { rsMeansProvider } from "./providers/rsmeans";
-export * from "./types";
+// Export new robust pricing core
+export * from "./SpecKey";
+export * from "./Uom";
+export * from "./PriceQuote";
+export * from "./RegionIndex";
+export * from "./Landed";
+export * from "./Selector";
+export * from "./Blend";
+export * from "./Ledger";
+export * from "./ProviderRunner";
