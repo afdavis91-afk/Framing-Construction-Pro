@@ -511,7 +511,7 @@ export class DocumentProcessingService {
              resolved: true,
            } as any
          ],
-         confidence: Math.min(1, baseConfidence + confidenceBump + (advancedReasoningResult.confidence * 0.1)),
+         confidence: Math.min(1, Math.max(0, baseConfidence + (confidenceBump || 0) + ((Number.isFinite(advancedReasoningResult?.confidence) ? advancedReasoningResult.confidence : 0) * 0.1))),
          decisions: decisionRecords,
        };
 
@@ -1863,10 +1863,14 @@ export class DocumentProcessingService {
     const flags: any[] = [];
     const materialCategories = new Map<string, number>();
 
-    // Categorize captured materials
-    lineItems.forEach(item => {
-      const category = this.getCategoryFromItemId(item.itemId);
-      materialCategories.set(category, (materialCategories.get(category) || 0) + 1);
+    // Categorize captured materials (scope/material-aware)
+    const canonical = new Set(["stud","plate","joist","rafter","beam","sheathing","connector"]);
+    lineItems.forEach((item) => {
+      const cat = this.getCategoryFromItem(item) || this.getCategoryFromItemId(String(item.itemId || ""));
+      const category = canonical.has(cat) ? cat : "other";
+      if (category !== "other") {
+        materialCategories.set(category, (materialCategories.get(category) || 0) + 1);
+      }
     });
 
     // Check for missing structural elements
@@ -1969,6 +1973,35 @@ export class DocumentProcessingService {
     }
 
     return flags;
+  }
+
+  /**
+   * Get material category from item details (preferred)
+   */
+  private getCategoryFromItem(item: any): string {
+    try {
+      const scope = String(item?.context?.scope || "").toLowerCase();
+      const spec = String(item?.material?.spec || "").toLowerCase();
+      const size = String(item?.material?.size || "").toLowerCase();
+      const conn = String(item?.material?.connectorType || "").toLowerCase();
+      const header = String(item?.material?.headerType || "").toLowerCase();
+      const text = [scope, spec, size, conn, header].join(" ");
+
+      if (text.includes("stud")) return "stud";
+      if (text.includes("plate")) return "plate";
+      if (text.includes("joist")) return "joist";
+      if (text.includes("rafter")) return "rafter";
+      if (text.includes("beam") || text.includes("header")) return "beam";
+      if (text.includes("sheathing") || text.includes("osb") || text.includes("plywood")) return "sheathing";
+      if (
+        text.includes("hanger") || text.includes("connector") || text.includes("strap") ||
+        text.includes("tie") || text.includes("anchor") || text.includes("bolt") ||
+        text.includes("hold-down") || text.includes("holddown") || text.includes("hd") || text.includes("simpson")
+      ) return "connector";
+      return "other";
+    } catch {
+      return "other";
+    }
   }
 
   /**

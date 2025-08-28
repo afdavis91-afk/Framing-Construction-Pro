@@ -369,7 +369,7 @@ export default function TakeoffResultsScreen() {
                  {filteredAndSortedItems.length} of {allItems.length} line items
                </Text>
                <Text className="text-sm text-gray-400 mx-2">•</Text>
-               <Text className="text-sm text-gray-500">{Math.round(takeoff.confidence * 100)}% confidence</Text>
+                <Text className="text-sm text-gray-500">{Number.isFinite(takeoff.confidence) ? Math.round(takeoff.confidence * 100) : 0}% confidence</Text>
              </View>
            </View>
            <View className="flex-row items-center">
