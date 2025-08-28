@@ -114,15 +114,25 @@ export class RSMeansProvider implements PricingProvider {
     const normalizedMaterial = normalizeMaterial(request.lineItem);
     const category = categorizeMaterial(request.lineItem.itemId, request.lineItem.material);
     
+    // Guard against invalid quantities and prices
+    const safeQuantity = Number.isFinite(normalizedMaterial.normalizedQuantity) && normalizedMaterial.normalizedQuantity > 0 
+      ? normalizedMaterial.normalizedQuantity : 0;
+    const safeCciPrice = Number.isFinite(baselinePricing.cciAdjustedPrice) ? baselinePricing.cciAdjustedPrice : 0;
+    const safeWasteFactor = Number.isFinite(request.wasteFactorPct) && request.wasteFactorPct >= 0 
+      ? request.wasteFactorPct : 0;
+    
+    const unitPrice = safeQuantity > 0 ? safeCciPrice / safeQuantity : 0;
+    const totalPrice = safeCciPrice * (1 + safeWasteFactor / 100);
+    
     // Create a single baseline quote
     const quote: PriceQuote = {
       supplierId: "rsmeans_baseline",
       supplierName: "RSMeans Baseline",
       materialSpec: request.lineItem.material.spec,
-      quantity: normalizedMaterial.normalizedQuantity,
+      quantity: safeQuantity,
       unit: normalizedMaterial.normalizedUnit,
-      unitPrice: baselinePricing.cciAdjustedPrice / normalizedMaterial.normalizedQuantity,
-      totalPrice: baselinePricing.cciAdjustedPrice * (1 + request.wasteFactorPct / 100),
+      unitPrice: Number.isFinite(unitPrice) ? unitPrice : 0,
+      totalPrice: Number.isFinite(totalPrice) ? totalPrice : 0,
       availability: "in_stock",
       leadTime: 0, // Baseline pricing doesn't have lead time
       validUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
@@ -135,7 +145,9 @@ export class RSMeansProvider implements PricingProvider {
         historicalTrend: baselinePricing.historicalTrend,
         dataAge: baselinePricing.dataAge,
         category,
-        wasteFactorApplied: request.wasteFactorPct
+        wasteFactorApplied: safeWasteFactor,
+        ...(safeQuantity === 0 ? { quantityWarning: "Invalid quantity detected, set to 0" } : {}),
+        ...(safeWasteFactor !== request.wasteFactorPct ? { wasteFactorWarning: "Invalid waste factor, using 0%" } : {})
       }
     };
     
@@ -169,14 +181,18 @@ export class RSMeansProvider implements PricingProvider {
     // Get base RSMeans price
     const rsMeansPrice = this.getRSMeansPrice(category, request.lineItem.material.spec, normalizedMaterial);
     
-    // Apply CCI adjustment
+    // Apply CCI adjustment with safety checks
     const costIndex = getCostIndex(request.location.city, request.location.state);
-    const cciAdjustedPrice = rsMeansPrice * costIndex * normalizedMaterial.normalizedQuantity;
+    const safeCostIndex = Number.isFinite(costIndex) ? costIndex : 1.0;
+    const safeQuantity = Number.isFinite(normalizedMaterial.normalizedQuantity) && normalizedMaterial.normalizedQuantity > 0 
+      ? normalizedMaterial.normalizedQuantity : 0;
+    const cciAdjustedPrice = rsMeansPrice * safeCostIndex * safeQuantity;
     
     // Apply seasonal factor
     const currentMonth = new Date().getMonth();
     const seasonalFactor = this.SEASONAL_FACTORS[currentMonth] || 1.0;
-    const seasonallyAdjustedPrice = cciAdjustedPrice * seasonalFactor;
+    const safeSeasonal = Number.isFinite(seasonalFactor) ? seasonalFactor : 1.0;
+    const seasonallyAdjustedPrice = cciAdjustedPrice * safeSeasonal;
     
     // Get historical trend
     const historicalTrend = this.PRICE_TRENDS[category] || { 

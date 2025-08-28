@@ -99,34 +99,40 @@ export class LiveRetailProvider implements PricingProvider {
     // For now, we'll simulate realistic pricing based on material type and location
     
     const basePrice = this.estimateBasePrice(request.lineItem.material.spec, normalizedMaterial);
-    const locationAdjustment = request.location.costIndex;
+    const locationAdjustment = Number.isFinite(request.location.costIndex) ? request.location.costIndex : 1.0;
     const supplierAdjustment = this.getSupplierPriceAdjustment(supplier.name);
     
     const unitPrice = basePrice * locationAdjustment * supplierAdjustment;
-    const totalPrice = unitPrice * normalizedMaterial.normalizedQuantity;
+    const safeQuantity = Number.isFinite(normalizedMaterial.normalizedQuantity) && normalizedMaterial.normalizedQuantity > 0 
+      ? normalizedMaterial.normalizedQuantity : 0;
+    const totalPrice = unitPrice * safeQuantity;
     
-    // Apply waste factor
-    const wasteAdjustedPrice = totalPrice * (1 + request.wasteFactorPct / 100);
+    // Apply waste factor with safety check
+    const safeWasteFactor = Number.isFinite(request.wasteFactorPct) && request.wasteFactorPct >= 0 
+      ? request.wasteFactorPct : 0;
+    const wasteAdjustedPrice = totalPrice * (1 + safeWasteFactor / 100);
     
     return {
       supplierId: supplier.id,
       supplierName: supplier.name,
       materialSpec: request.lineItem.material.spec,
-      quantity: normalizedMaterial.normalizedQuantity,
+      quantity: safeQuantity,
       unit: normalizedMaterial.normalizedUnit,
-      unitPrice,
-      totalPrice: wasteAdjustedPrice,
+      unitPrice: Number.isFinite(unitPrice) ? unitPrice : 0,
+      totalPrice: Number.isFinite(wasteAdjustedPrice) ? wasteAdjustedPrice : 0,
       availability: this.estimateAvailability(supplier, request),
       leadTime: supplier.averageDeliveryDays,
       validUntil: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours
       confidence: this.calculateConfidence(supplier, "scrape"),
       source: "scrape" as PriceSource,
       metadata: {
-        wasteFactorApplied: request.wasteFactorPct,
+        wasteFactorApplied: safeWasteFactor,
         locationAdjustment,
         supplierAdjustment,
         normalizedFrom: `${request.lineItem.qty} ${request.lineItem.uom}`,
-        assumptions: normalizedMaterial.assumptions
+        assumptions: normalizedMaterial.assumptions,
+        ...(safeQuantity === 0 ? { quantityWarning: "Invalid quantity detected, set to 0" } : {}),
+        ...(safeWasteFactor !== request.wasteFactorPct ? { wasteFactorWarning: "Invalid waste factor, using 0%" } : {})
       }
     };
   }
@@ -139,12 +145,16 @@ export class LiveRetailProvider implements PricingProvider {
     
     // Lumber yards typically have better prices but higher minimums
     const basePrice = this.estimateBasePrice(request.lineItem.material.spec, normalizedMaterial);
-    const locationAdjustment = request.location.costIndex;
+    const locationAdjustment = Number.isFinite(request.location.costIndex) ? request.location.costIndex : 1.0;
     const lumberYardDiscount = 0.85; // 15% discount vs big box
     
     const unitPrice = basePrice * locationAdjustment * lumberYardDiscount;
-    const totalPrice = unitPrice * normalizedMaterial.normalizedQuantity;
-    const wasteAdjustedPrice = totalPrice * (1 + request.wasteFactorPct / 100);
+    const safeQuantity = Number.isFinite(normalizedMaterial.normalizedQuantity) && normalizedMaterial.normalizedQuantity > 0 
+      ? normalizedMaterial.normalizedQuantity : 0;
+    const totalPrice = unitPrice * safeQuantity;
+    const safeWasteFactor = Number.isFinite(request.wasteFactorPct) && request.wasteFactorPct >= 0 
+      ? request.wasteFactorPct : 0;
+    const wasteAdjustedPrice = totalPrice * (1 + safeWasteFactor / 100);
     
     // Check minimum order
     const meetsMinimum = wasteAdjustedPrice >= (supplier.minimumOrder || 0);
@@ -153,20 +163,21 @@ export class LiveRetailProvider implements PricingProvider {
       supplierId: supplier.id,
       supplierName: supplier.name,
       materialSpec: request.lineItem.material.spec,
-      quantity: normalizedMaterial.normalizedQuantity,
+      quantity: safeQuantity,
       unit: normalizedMaterial.normalizedUnit,
-      unitPrice,
-      totalPrice: wasteAdjustedPrice,
+      unitPrice: Number.isFinite(unitPrice) ? unitPrice : 0,
+      totalPrice: Number.isFinite(wasteAdjustedPrice) ? wasteAdjustedPrice : 0,
       availability: meetsMinimum ? "in_stock" : "special_order",
       leadTime: supplier.averageDeliveryDays,
       validUntil: new Date(Date.now() + 48 * 60 * 60 * 1000), // 48 hours
       confidence: this.calculateConfidence(supplier, "api"),
       source: "api" as PriceSource,
       metadata: {
-        wasteFactorApplied: request.wasteFactorPct,
+        wasteFactorApplied: safeWasteFactor,
         minimumOrderMet: meetsMinimum,
         minimumOrder: supplier.minimumOrder,
-        discount: "15% lumber yard discount applied"
+        discount: "15% lumber yard discount applied",
+        ...(safeQuantity === 0 ? { quantityWarning: "Invalid quantity detected, set to 0" } : {})
       }
     };
   }

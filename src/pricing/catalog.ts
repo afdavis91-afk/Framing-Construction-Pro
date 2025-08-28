@@ -400,10 +400,18 @@ export function normalizeMaterial(lineItem: TakeoffLineItem): NormalizedMaterial
   const dimensionMatch = spec.match(/(\d+)x(\d+)/);
   const dimensions = dimensionMatch ? `${dimensionMatch[1]}x${dimensionMatch[2]}` : null;
   
-  let normalizedQuantity = lineItem.qty;
+  // Guard against invalid quantities
+  const safeQuantity = Number.isFinite(lineItem.qty) && lineItem.qty > 0 ? lineItem.qty : 0;
+  
+  let normalizedQuantity = safeQuantity;
   let normalizedUnit: UnitOfMeasure = lineItem.uom;
   let conversionFactor = 1;
   let assumptions: string[] = [];
+  
+  // Add NaN protection warning if quantity was invalid
+  if (!Number.isFinite(lineItem.qty) || lineItem.qty <= 0) {
+    assumptions.push(`Invalid quantity (${lineItem.qty}) replaced with 0`);
+  }
   
   // Convert to board feet for lumber
   if (category === "studs" || category === "plates" || category === "headers") {
@@ -414,18 +422,29 @@ export function normalizeMaterial(lineItem: TakeoffLineItem): NormalizedMaterial
       
       // Board feet = (width * height * length) / 144
       const boardFeetPerPiece = (dims.width * dims.height * estimatedLength) / 144;
-      normalizedQuantity = lineItem.qty * boardFeetPerPiece;
-      normalizedUnit = "BF";
-      conversionFactor = boardFeetPerPiece;
-      assumptions.push(`Estimated ${estimatedLength}ft length for ${dimensions} lumber`);
-      assumptions.push(`Converted using actual dimensions: ${dims.width}" x ${dims.height}"`);
+      
+      // Guard against NaN in calculations
+      if (Number.isFinite(boardFeetPerPiece) && boardFeetPerPiece > 0) {
+        normalizedQuantity = safeQuantity * boardFeetPerPiece;
+        normalizedUnit = "BF";
+        conversionFactor = boardFeetPerPiece;
+        assumptions.push(`Estimated ${estimatedLength}ft length for ${dimensions} lumber`);
+        assumptions.push(`Converted using actual dimensions: ${dims.width}" x ${dims.height}"`);
+      } else {
+        assumptions.push("Invalid board feet calculation, using original quantity");
+      }
     } else if (lineItem.uom === "LF" && dimensions && LUMBER_DIMENSIONS[dimensions]) {
       const dims = LUMBER_DIMENSIONS[dimensions];
       const boardFeetPerFoot = (dims.width * dims.height) / 144;
-      normalizedQuantity = lineItem.qty * boardFeetPerFoot;
-      normalizedUnit = "BF";
-      conversionFactor = boardFeetPerFoot;
-      assumptions.push(`Converted linear feet to board feet using ${dimensions} dimensions`);
+      
+      if (Number.isFinite(boardFeetPerFoot) && boardFeetPerFoot > 0) {
+        normalizedQuantity = safeQuantity * boardFeetPerFoot;
+        normalizedUnit = "BF";
+        conversionFactor = boardFeetPerFoot;
+        assumptions.push(`Converted linear feet to board feet using ${dimensions} dimensions`);
+      } else {
+        assumptions.push("Invalid board feet conversion, using original quantity");
+      }
     }
   }
   
@@ -434,19 +453,31 @@ export function normalizeMaterial(lineItem: TakeoffLineItem): NormalizedMaterial
     if (lineItem.uom === "SF") {
       // Assume 3/4" thickness unless specified
       const thickness = extractThickness(spec) || 0.75;
-      normalizedQuantity = lineItem.qty * (thickness / 12); // Convert to board feet
-      normalizedUnit = "BF";
-      conversionFactor = thickness / 12;
-      assumptions.push(`Assumed ${thickness}" thickness for sheet goods`);
+      const conversionRate = thickness / 12;
+      
+      if (Number.isFinite(conversionRate) && conversionRate > 0) {
+        normalizedQuantity = safeQuantity * conversionRate; // Convert to board feet
+        normalizedUnit = "BF";
+        conversionFactor = conversionRate;
+        assumptions.push(`Assumed ${thickness}" thickness for sheet goods`);
+      } else {
+        assumptions.push("Invalid thickness conversion, using original quantity");
+      }
     } else if (lineItem.uom === "EA") {
       // Assume 4x8 sheets
       const sheetSF = 32;
       const thickness = extractThickness(spec) || 0.75;
-      normalizedQuantity = lineItem.qty * sheetSF * (thickness / 12);
-      normalizedUnit = "BF";
-      conversionFactor = sheetSF * (thickness / 12);
-      assumptions.push("Assumed 4x8 sheet size");
-      assumptions.push(`Assumed ${thickness}" thickness`);
+      const conversionRate = sheetSF * (thickness / 12);
+      
+      if (Number.isFinite(conversionRate) && conversionRate > 0) {
+        normalizedQuantity = safeQuantity * conversionRate;
+        normalizedUnit = "BF";
+        conversionFactor = conversionRate;
+        assumptions.push("Assumed 4x8 sheet size");
+        assumptions.push(`Assumed ${thickness}" thickness`);
+      } else {
+        assumptions.push("Invalid sheet conversion, using original quantity");
+      }
     }
   }
   
@@ -454,11 +485,22 @@ export function normalizeMaterial(lineItem: TakeoffLineItem): NormalizedMaterial
   else if (category === "fasteners") {
     if (lineItem.uom === "EA") {
       const weightPerFastener = estimateFastenerWeight(spec);
-      normalizedQuantity = lineItem.qty * weightPerFastener;
-      normalizedUnit = "LBS";
-      conversionFactor = weightPerFastener;
-      assumptions.push(`Estimated ${weightPerFastener} lbs per fastener based on type`);
+      
+      if (Number.isFinite(weightPerFastener) && weightPerFastener > 0) {
+        normalizedQuantity = safeQuantity * weightPerFastener;
+        normalizedUnit = "LBS";
+        conversionFactor = weightPerFastener;
+        assumptions.push(`Estimated ${weightPerFastener} lbs per fastener based on type`);
+      } else {
+        assumptions.push("Invalid fastener weight, using original quantity");
+      }
     }
+  }
+  
+  // Final safety check on normalized quantity
+  if (!Number.isFinite(normalizedQuantity)) {
+    normalizedQuantity = 0;
+    assumptions.push("Final quantity check failed, set to 0");
   }
   
   return {
@@ -484,7 +526,10 @@ function estimateLength(lineItem: TakeoffLineItem, category: string): number {
                      context.match(/(\d+)['"]?\s*(?:ft|foot|feet)/i);
   
   if (lengthMatch) {
-    return parseInt(lengthMatch[1]);
+    const length = parseInt(lengthMatch[1]);
+    if (Number.isFinite(length) && length > 0) {
+      return length;
+    }
   }
   
   // Default lengths by category
@@ -500,12 +545,19 @@ function extractThickness(spec: string): number | null {
   // Look for thickness indicators like "3/4", "1/2", "5/8", etc.
   const fractionMatch = spec.match(/(\d+)\/(\d+)["']?\s*(?:in|inch)?/i);
   if (fractionMatch) {
-    return parseInt(fractionMatch[1]) / parseInt(fractionMatch[2]);
+    const numerator = parseInt(fractionMatch[1]);
+    const denominator = parseInt(fractionMatch[2]);
+    if (Number.isFinite(numerator) && Number.isFinite(denominator) && denominator !== 0) {
+      return numerator / denominator;
+    }
   }
   
   const decimalMatch = spec.match(/(\d+\.?\d*)["']?\s*(?:in|inch)?/i);
   if (decimalMatch) {
-    return parseFloat(decimalMatch[1]);
+    const thickness = parseFloat(decimalMatch[1]);
+    if (Number.isFinite(thickness) && thickness > 0) {
+      return thickness;
+    }
   }
   
   return null;
@@ -514,15 +566,18 @@ function extractThickness(spec: string): number | null {
 function estimateFastenerWeight(spec: string): number {
   const specLower = spec.toLowerCase();
   
-  // Common fastener weights (pounds per piece)
-  if (specLower.includes("16d") || specLower.includes("3.5")) return 0.01;
-  if (specLower.includes("10d") || specLower.includes("3")) return 0.008;
-  if (specLower.includes("8d") || specLower.includes("2.5")) return 0.006;
-  if (specLower.includes("6d") || specLower.includes("2")) return 0.004;
-  if (specLower.includes("screw")) return 0.005;
-  if (specLower.includes("bolt")) return 0.1;
+  let weight = 0.005; // Default weight
   
-  return 0.005; // Default weight
+  // Common fastener weights (pounds per piece)
+  if (specLower.includes("16d") || specLower.includes("3.5")) weight = 0.01;
+  else if (specLower.includes("10d") || specLower.includes("3")) weight = 0.008;
+  else if (specLower.includes("8d") || specLower.includes("2.5")) weight = 0.006;
+  else if (specLower.includes("6d") || specLower.includes("2")) weight = 0.004;
+  else if (specLower.includes("screw")) weight = 0.005;
+  else if (specLower.includes("bolt")) weight = 0.1;
+  
+  // Ensure weight is valid
+  return Number.isFinite(weight) && weight > 0 ? weight : 0.005;
 }
 
 // Get suppliers for a location

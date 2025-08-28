@@ -88,7 +88,10 @@ export default function PricingComparisonCard({
           <View className="flex-1">
             <View className="flex-row items-center mb-1">
               <Text className="text-lg font-bold text-gray-900">
-                ${Math.min(liveRetail.bestQuote.totalPrice, baseline.cciAdjustedPrice).toFixed(2)}
+                ${Math.min(
+                  Number.isFinite(liveRetail.bestQuote?.totalPrice) ? liveRetail.bestQuote.totalPrice : 0,
+                  Number.isFinite(baseline.cciAdjustedPrice) ? baseline.cciAdjustedPrice : 0
+                ).toFixed(2)}
               </Text>
               <Text className="text-sm text-gray-500 ml-2">best price</Text>
             </View>
@@ -96,7 +99,7 @@ export default function PricingComparisonCard({
             <View className="flex-row items-center">
               <Ionicons name={deltaIcon} size={16} color={deltaColor.includes("red") ? "#DC2626" : deltaColor.includes("green") ? "#059669" : "#6B7280"} />
               <Text className={`text-sm ml-1 ${deltaColor}`}>
-                {Math.abs(delta.percentage).toFixed(1)}% difference
+                {Number.isFinite(delta.percentage) ? Math.abs(delta.percentage).toFixed(1) : "0.0"}% difference
               </Text>
             </View>
           </View>
@@ -124,14 +127,14 @@ export default function PricingComparisonCard({
             <View className="flex-row items-center justify-between mb-2">
               <Text className="font-semibold text-blue-900">Live Retail Pricing</Text>
               <Text className="text-lg font-bold text-blue-900">
-                ${liveRetail.bestQuote.totalPrice.toFixed(2)}
+                ${Number.isFinite(liveRetail.bestQuote?.totalPrice) ? liveRetail.bestQuote.totalPrice.toFixed(2) : "0.00"}
               </Text>
             </View>
             
             <View className="flex-row items-center justify-between mb-2">
               <Text className="text-sm text-blue-700">Best Supplier:</Text>
               <Text className="text-sm font-medium text-blue-900">
-                {liveRetail.bestQuote.supplierName}
+                {liveRetail.bestQuote?.supplierName || "N/A"}
               </Text>
             </View>
             
@@ -152,7 +155,7 @@ export default function PricingComparisonCard({
             <View className="flex-row items-center justify-between">
               <Text className="text-sm text-blue-700">Lead Time:</Text>
               <Text className="text-sm text-blue-900">
-                {liveRetail.bestQuote.leadTime} days
+                {Number.isFinite(liveRetail.bestQuote?.leadTime) ? liveRetail.bestQuote.leadTime : 0} days
               </Text>
             </View>
           </View>
@@ -162,14 +165,14 @@ export default function PricingComparisonCard({
             <View className="flex-row items-center justify-between mb-2">
               <Text className="font-semibold text-green-900">RSMeans Baseline</Text>
               <Text className="text-lg font-bold text-green-900">
-                ${baseline.cciAdjustedPrice.toFixed(2)}
+                ${Number.isFinite(baseline.cciAdjustedPrice) ? baseline.cciAdjustedPrice.toFixed(2) : "0.00"}
               </Text>
             </View>
             
             <View className="flex-row items-center justify-between mb-2">
               <Text className="text-sm text-green-700">Base Price:</Text>
               <Text className="text-sm text-green-900">
-                ${baseline.rsMeansPrice.toFixed(2)}
+                ${Number.isFinite(baseline.rsMeansPrice) ? baseline.rsMeansPrice.toFixed(2) : "0.00"}
               </Text>
             </View>
             
@@ -191,7 +194,7 @@ export default function PricingComparisonCard({
                          baseline.historicalTrend.direction === "down" ? "#059669" : "#6B7280"} 
                 />
                 <Text className="text-sm text-green-900 ml-1">
-                  {Math.abs(baseline.historicalTrend.percentChange).toFixed(1)}%
+                  {Number.isFinite(baseline.historicalTrend?.percentChange) ? Math.abs(baseline.historicalTrend.percentChange).toFixed(1) : "0.0"}%
                 </Text>
               </View>
             </View>

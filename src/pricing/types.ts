@@ -230,7 +230,9 @@ export type PricingErrorCode =
   | "LOCATION_NOT_SUPPORTED"
   | "SUPPLIER_UNAVAILABLE"
   | "PRICE_STALE"
-  | "CONFIDENCE_TOO_LOW";
+  | "CONFIDENCE_TOO_LOW"
+  | "PRICING_FAILED"
+  | "BATCH_FAILED";
 
 // Batch processing
 export interface BatchPricingRequest {
