@@ -13,7 +13,7 @@ import {
 import { TakeoffLineItem } from "../types/construction";
 import { liveRetailProvider } from "./providers/liveRetail";
 import { rsMeansProvider } from "./providers/rsmeans";
-import { getWasteFactor, categorizeMaterial, getCostIndex, getRegionFromState } from "./catalog";
+import { getWasteFactor, categorizeMaterial, getCostIndex, getRegionFromState, normalizeMaterial } from "./catalog";
 
 // Main pricing orchestrator - coordinates dual pricing system
 export class PricingOrchestrator {
