@@ -326,7 +326,7 @@ export class PDFAnalysisService {
       "1) Title blocks & drawing index → confirm completeness; record sheet IDs and revisions.",
       "2) General notes (A0.x/S0.x) → global constraints, plate heights if stated, seismic/wind category, nailing/anchor generalities.",
       "3) Specifications (Division 06 Rough Carpentry and related sections; relevant Div 05/09 if referenced) → species/grade, PT requirements, moisture content, fastener/connectors requirements, prohibited substitutions. Extract clause IDs verbatim.",
-      "4) Wall type legend(s) → build a lookup: tag → stud size/spacing, sheathing type/thickness, gyp layers, fire/sound ratings, typical plate heights. If multiple legends exist, use the latest/most-applicable per sheet references and record the governing legend sheet.",
+      "4) Wall type legend(s) → build a lookup: tag → stud size/spacing, sheathing type/thickness, gyp layers, fire/sound ratings. If multiple legends exist, use the latest/most-applicable per sheet references and record the governing legend sheet.",
       "5) Plans by level (A1xx) → trace wall runs and tags; classify interior/exterior; locate corners/T-intersections; find openings (symbols) and cross-reference door/window schedules for RO sizes.",
       "6) Schedules → Door/Window schedules (architectural) for RO; Header/Beam schedules (structural) for member sizes/plies/species; Shear wall schedules (structural) for IDs, sheathing thickness, nailing patterns, hold-down types/locations.",
       "7) Structural plans/details (S1xx/S3xx/S4xx) → headers, posts, chords/collectors, hold-downs/straps, anchor bolt spacing/edge distances; nailing schedules; detail callouts (\"SEE 3/S4.1\")—resolve and extract governing notes.",
@@ -702,6 +702,46 @@ export class PDFAnalysisService {
     ].join("\n");
   }
 
+  // Normalize common alias keys from models to our expected schema
+  private normalizeParsedJSON(data: any): any {
+    try {
+      const obj = data && typeof data === "object" ? { ...data } : {};
+
+      const takeoff = Array.isArray(obj.takeoff)
+        ? obj.takeoff
+        : Array.isArray((obj as any).lineItems)
+          ? (obj as any).lineItems
+          : Array.isArray((obj as any).items)
+            ? (obj as any).items
+            : [];
+
+      const flags = Array.isArray(obj.flags)
+        ? obj.flags
+        : Array.isArray((obj as any).issues)
+          ? (obj as any).issues
+          : [];
+
+      const rawConfidence = (obj as any).confidence ?? (obj as any).score ?? (obj as any).confidenceScore;
+      const confidenceNum = typeof rawConfidence === "number" ? rawConfidence : Number(rawConfidence);
+      const confidence = Number.isFinite(confidenceNum)
+        ? Math.max(0, Math.min(1, confidenceNum))
+        : 0.5;
+
+      return {
+        ...obj,
+        takeoff,
+        flags,
+        confidence,
+      };
+    } catch (e) {
+      return {
+        takeoff: [],
+        flags: [],
+        confidence: 0.5,
+      };
+    }
+  }
+
   private parseAnalysisResponse(response: string): PDFAnalysisResult {
     // Use robust JSON parser with repair capabilities
     const extractionResult = RobustJSONParser.extractJSON(response, {
@@ -721,7 +761,8 @@ export class PDFAnalysisService {
       );
     }
 
-    const parsed = extractionResult.data;
+    const parsedRaw = extractionResult.data;
+    const parsed = this.normalizeParsedJSON(parsedRaw);
     
     // Validate the extracted JSON structure
     const validation = RobustJSONParser.validateJSONStructure(parsed);
@@ -1082,11 +1123,30 @@ export class PDFAnalysisService {
    */
   private buildResultFromPartialData(partialData: any, errors: string[]): PDFAnalysisResult {
     console.log('[PDFAnalysisService] Building result from partial data');
+
+    // Accept common aliases and apply sensible defaults
+    const takeoff = Array.isArray(partialData?.takeoff)
+      ? partialData.takeoff
+      : Array.isArray(partialData?.lineItems)
+        ? partialData.lineItems
+        : Array.isArray(partialData?.items)
+          ? partialData.items
+          : [];
+
+    const flags = Array.isArray(partialData?.flags)
+      ? partialData.flags
+      : Array.isArray(partialData?.issues)
+        ? partialData.issues
+        : [];
+
+    const rawConfidence = partialData?.confidence ?? partialData?.score ?? partialData?.confidenceScore;
+    const confNum = typeof rawConfidence === "number" ? rawConfidence : Number(rawConfidence);
+    const confidence = Number.isFinite(confNum) ? Math.max(0.1, Math.min(0.5, confNum)) : 0.3; // cap in partial mode
     
     const result: PDFAnalysisResult = {
       lineItems: [],
       flags: [],
-      confidence: 0.3, // Lower confidence for partial data
+      confidence,
       projectInfo: {
         name: "Unknown Project",
         address: "",
@@ -1101,12 +1161,12 @@ export class PDFAnalysisService {
     };
 
     // Extract what we can from partial data
-    if (partialData.takeoff && Array.isArray(partialData.takeoff)) {
-      result.lineItems = partialData.takeoff.slice(0, 10); // Limit to prevent issues
+    if (Array.isArray(takeoff)) {
+      result.lineItems = takeoff.slice(0, 10);
       console.log(`[PDFAnalysisService] Extracted ${result.lineItems.length} line items from partial data`);
     }
 
-    if (partialData.project) {
+    if (partialData?.project) {
       result.projectInfo = {
         name: partialData.project.name || "Unknown Project",
         address: partialData.project.address || "",
@@ -1117,12 +1177,8 @@ export class PDFAnalysisService {
       };
     }
 
-    if (partialData.flags && Array.isArray(partialData.flags)) {
-      result.flags = partialData.flags.slice(0, 5); // Limit flags
-    }
-
-    if (typeof partialData.confidence === 'number') {
-      result.confidence = Math.max(0.1, Math.min(0.5, partialData.confidence)); // Cap confidence for partial data
+    if (Array.isArray(flags)) {
+      result.flags = flags.slice(0, 5);
     }
 
     // Add flag about partial extraction
