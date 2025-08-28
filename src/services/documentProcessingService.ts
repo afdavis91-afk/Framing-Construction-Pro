@@ -379,17 +379,19 @@ export class DocumentProcessingService {
 
        // Assumptive Backfill (between integration and validation)
        let afterBackfillItems = enrichedLineItems;
-       try {
-         const { enableAssumptiveBackfill } = await import("../pipeline/featureFlags");
-         if (enableAssumptiveBackfill()) {
+         try {
+          const { enableAssumptiveBackfill, enableStructuralOnlyEnhancements } = await import("../pipeline/featureFlags");
+          if (enableAssumptiveBackfill() || enableStructuralOnlyEnhancements()) {
            const { backfillAssumptions } = await import("./enrichmentService/AssumptionBackfillModule");
-           const backfill = await backfillAssumptions(enrichedLineItems, {
-             wallTypes: analysisResult.wallTypes || [],
-             joistSystems: analysisResult.joistSystems || [],
-             roofFraming: analysisResult.roofFraming || [],
-             sheathingSystems: analysisResult.sheathingSystems || [],
-             standards: store.constructionStandards,
-           });
+            const backfill = await backfillAssumptions(enrichedLineItems, {
+              wallTypes: analysisResult.wallTypes || [],
+              joistSystems: analysisResult.joistSystems || [],
+              roofFraming: analysisResult.roofFraming || [],
+              sheathingSystems: analysisResult.sheathingSystems || [],
+              standards: store.constructionStandards,
+              drawingAnalysis,
+              documents: project.documents,
+            });
            if (Array.isArray(backfill.assumedItems) && backfill.assumedItems.length > 0) {
              afterBackfillItems = [...enrichedLineItems, ...backfill.assumedItems];
              (analysisResult as any)._assumptionBackfillFlags = [

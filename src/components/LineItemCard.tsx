@@ -29,9 +29,16 @@ export default function LineItemCard({
         onPress={() => setExpanded((v) => !v)}
       >
         <View className="flex-row justify-between items-start mb-2">
-          <Text className="font-medium text-gray-900 flex-1">
-            {item.itemId}
-          </Text>
+          <View className="flex-1 pr-2">
+            <View className="flex-row items-center flex-wrap">
+              <Text className="font-medium text-gray-900 mr-2">{item.itemId}</Text>
+              {item.assumptions.length > 0 && (
+                <View className="px-2 py-0.5 rounded-full border border-yellow-200" style={{ backgroundColor: "#FEF3C7" }}>
+                  <Text className="text-xxs" style={{ color: "#92400E" }}>Assumed</Text>
+                </View>
+              )}
+            </View>
+          </View>
           <View className="flex-row items-center">
             <Text className="text-lg font-semibold text-gray-900">
               {item.qty}

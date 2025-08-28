@@ -1,4 +1,5 @@
-import { TakeoffLineItem, TakeoffFlag, WallType, JoistSystem, RoofFraming, SheathingSystem, ConstructionStandards } from "../../types/construction";
+import { TakeoffLineItem, TakeoffFlag, WallType, JoistSystem, RoofFraming, SheathingSystem, ConstructionStandards, ProjectDocument } from "../../types/construction";
+import { inferLevelFromSheet } from "../../utils/levels";
 
 export interface AssumptionBackfillContext {
   wallTypes: WallType[];
@@ -6,6 +7,9 @@ export interface AssumptionBackfillContext {
   roofFraming: RoofFraming[];
   sheathingSystems: SheathingSystem[];
   standards: ConstructionStandards;
+  // Optional: structural drawing analysis for structural-only backfill
+  drawingAnalysis?: any;
+  documents?: ProjectDocument[];
 }
 
 export interface AssumptionBackfillResult {
@@ -55,6 +59,101 @@ export async function backfillAssumptions(
 
   const spacingDefault = ctx.standards.studSpacingDefault || 16;
   const plateHeightDefault = (ctx.wallTypes?.[0]?.typicalPlateHeight || 8) as number;
+
+  // Helper: add structural-only assumptions from S-series walls in drawing analysis
+  const tryStructuralOnlyFromWalls = () => {
+    try {
+      const da: any = (ctx as any).drawingAnalysis;
+      if (!da || !Array.isArray(da.pages)) return;
+      const structuralPages = da.pages.filter((p: any) => String(p.discipline || "").toLowerCase() === "structural" || String(p.title || "").toLowerCase().includes("framing"));
+      if (structuralPages.length === 0) return;
+
+      let createdSheathing = 0;
+      let createdPlates = 0;
+
+      for (const page of structuralPages) {
+        const sheetId = page.sheetId || "";
+        const level = inferLevelFromSheet(sheetId, page.title || "");
+        for (const entity of (page.entities || [])) {
+          if (entity.type !== "wall") continue;
+          const props = entity.properties || {};
+          const L = Number(props.length || 0); // assume feet if provided
+          const H = Number(props.height || plateHeightDefault);
+          if (!Number.isFinite(L) || L <= 0) continue;
+
+          // Sheathing backfill if missing overall or sparse
+          if (!present.has("sheathing") || sheathingItems.length === 0) {
+            const area = Math.round(L * H * 100) / 100;
+            const sheathing: TakeoffLineItem = {
+              itemId: `SHEATHING_WALL_S_${entity.id}`,
+              uom: "SF",
+              qty: area,
+              material: {
+                spec: "7/16 in OSB",
+                grade: "Exposure 1",
+                edgeSpacing: "6 in",
+                fieldSpacing: "12 in",
+                nailingPattern: "8d @ 6/12",
+              },
+              context: { scope: "sheathing", wallType: entity.id, level, sheetRef: sheetId, viewRef: page.title || "Plan", bbox: [0,0,0,0], sourceNotes: [] },
+              assumptions: [
+                `Derived from S-wall centerline length ${L} ft`,
+                `Wall height ${H} ft (typical)`,
+                "No opening subtracts (unknown openings)",
+              ],
+              confidence: clamp01(0.4),
+              evidenceRefs: [{ documentId: da.documentId, pageNumber: page.pageNumber, coordinates: entity.evidenceBox, description: "S-wall centerline extent" }],
+            } as any;
+            assumedItems.push(sheathing);
+            createdSheathing++;
+          }
+
+          // Plates backfill if plates generally missing
+          if (!present.has("plate") || plateItems.length === 0) {
+            const isExterior = Boolean(entity.properties?.exterior);
+            const bottomPlate: TakeoffLineItem = {
+              itemId: `PLATE_BOTTOM_S_${entity.id}`,
+              uom: "LF",
+              qty: Math.round(L * 1.1 * 100) / 100,
+              material: { spec: (ctx.wallTypes?.[0]?.studSize || "2x4"), grade: "No.2", treatment: isExterior ? "PT" : "" },
+              context: { scope: "plate", wallType: entity.id, level, sheetRef: sheetId, viewRef: page.title || "Plan", bbox: [0,0,0,0], sourceNotes: [] },
+              assumptions: [
+                `Derived from S-wall length ${L} ft`,
+                isExterior ? "Location: exterior (PT plate)" : "Location: interior (SPF)",
+                "Bottom plate LF = wall length (+10% splice)",
+              ],
+              confidence: clamp01(0.45),
+              evidenceRefs: [{ documentId: da.documentId, pageNumber: page.pageNumber, coordinates: entity.evidenceBox, description: "S-wall plate extent" }],
+            } as any;
+
+            const topPlates: TakeoffLineItem = {
+              itemId: `PLATE_TOP_S_${entity.id}`,
+              uom: "LF",
+              qty: Math.round(L * 2 * 1.1 * 100) / 100,
+              material: { spec: (ctx.wallTypes?.[0]?.studSize || "2x4"), grade: "No.2" },
+              context: { scope: "plate", wallType: entity.id, level, sheetRef: sheetId, viewRef: page.title || "Plan", bbox: [0,0,0,0], sourceNotes: [] },
+              assumptions: [
+                `Derived from S-wall length ${L} ft`,
+                "Top plates = 2 × wall length (+10% splice)",
+              ],
+              confidence: clamp01(0.45),
+              evidenceRefs: [{ documentId: da.documentId, pageNumber: page.pageNumber, coordinates: entity.evidenceBox, description: "S-wall plate extent" }],
+            } as any;
+
+            assumedItems.push(bottomPlate, topPlates);
+            createdPlates += 2;
+          }
+        }
+      }
+
+      if (createdSheathing > 0) {
+        flags.push({ type: "ASSUMPTION" as any, message: `Backfilled ${createdSheathing} wall sheathing items from S-series`, severity: "low", sheets: [], resolved: false });
+      }
+      if (createdPlates > 0) {
+        flags.push({ type: "ASSUMPTION" as any, message: `Backfilled ${createdPlates} plates from S-series walls`, severity: "low", sheets: [], resolved: false });
+      }
+    } catch {}
+  };
 
   // Helper: derive wall length from a stud item
   const deriveWallLength = (stud: TakeoffLineItem): number => {
@@ -278,6 +377,9 @@ export async function backfillAssumptions(
       });
     }
   }
+
+  // Structural-only S-series backfill using geometric walls
+  tryStructuralOnlyFromWalls();
 
   // 6) Hurricane ties from rafters
   if (rafterItems.length > 0 && !connectorItems.some(i => (i.material?.spec || "").toLowerCase().includes("hurricane"))) {
