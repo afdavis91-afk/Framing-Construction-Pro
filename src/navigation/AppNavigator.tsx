@@ -9,6 +9,7 @@ import ProjectsScreen from "../screens/ProjectsScreen";
 import ProjectDetailsScreen from "../screens/ProjectDetailsScreen";
 import DocumentViewerScreen from "../screens/DocumentViewerScreen";
 import TakeoffResultsScreen from "../screens/TakeoffResultsScreen";
+import ProjectPricingScreen from "../screens/ProjectPricingScreen";
 import SettingsScreen from "../screens/SettingsScreen";
 
 export type RootStackParamList = {
@@ -16,6 +17,7 @@ export type RootStackParamList = {
   ProjectDetails: { projectId: string };
   DocumentViewer: { documentId: string; projectId: string };
   TakeoffResults: { takeoffId: string; projectId: string };
+  ProjectPricing: { projectId: string };
 };
 
 export type TabParamList = {
@@ -95,6 +97,11 @@ export default function AppNavigator() {
           name="TakeoffResults"
           component={TakeoffResultsScreen}
           options={{ title: "Takeoff Results" }}
+        />
+        <Stack.Screen
+          name="ProjectPricing"
+          component={ProjectPricingScreen}
+          options={{ title: "Pricing Results" }}
         />
       </Stack.Navigator>
     </NavigationContainer>

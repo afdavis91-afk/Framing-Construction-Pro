@@ -9,11 +9,7 @@ import { useConstructionStore } from "../state/constructionStore";
 import { exportService, ExportOptions } from "../services/exportService";
 import LineItemCard from "../components/LineItemCard";
 import * as Sharing from "expo-sharing";
-import { useDualPricingStore } from "../state/dualPricingStore";
-import { pricingOrchestrator } from "../pricing";
-import PricingSummaryCard from "../components/pricing/PricingSummaryCard";
-import PricingComparisonCard from "../components/pricing/PricingComparisonCard";
-import PricingModal from "../components/pricing/PricingModal";
+// REMOVED: Pricing imports - now handled in Project Details
 import { TakeoffLineItem, StepTraceEvent } from "../types/construction";
 import { useNetInfo } from "@react-native-community/netinfo";
 import { enableAuditTrail } from "../pipeline/featureFlags";
@@ -114,7 +110,7 @@ export default function TakeoffResultsScreen() {
     includeFlags: true,
   });
   const [isExporting, setIsExporting] = useState(false);
-  const [showAllComparisons, setShowAllComparisons] = useState(false);
+  // REMOVED: showAllComparisons - no longer needed
   
   // Filtering and sorting state
   const [showFilters, setShowFilters] = useState(false);
@@ -140,17 +136,7 @@ export default function TakeoffResultsScreen() {
   const [selectedAuditBundle, setSelectedAuditBundle] = useState<AuditBundle | null>(null);
 
 
-  // Pricing state
-  const preferences = useDualPricingStore((s) => s.preferences);
-  const selectedComparison = useDualPricingStore((s) => s.selectedComparison);
-  const showPricingModal = useDualPricingStore((s) => s.showPricingModal);
-  const setSelectedComparison = useDualPricingStore((s) => s.setSelectedComparison);
-  const setShowPricingModal = useDualPricingStore((s) => s.setShowPricingModal);
-  const setComparisons = useDualPricingStore((s) => s.setComparisons);
-  const pricingComparisonsRaw = useDualPricingStore((s) => s.comparisons[takeoffId]);
-  const pricingComparisons = pricingComparisonsRaw ?? [];
-  const [showPricingSection, setShowPricingSection] = useState(true);
-  const [isPricingLoading, setIsPricingLoading] = useState(false);
+  // REMOVED: Pricing state - now handled in Project Details
   
   const project = projects.find(p => p.id === projectId);
   const takeoff = project?.takeoffs.find(t => t.id === takeoffId);
@@ -241,33 +227,7 @@ export default function TakeoffResultsScreen() {
    }, [allItems]);
 
 
-  // Guard to avoid double-loads
-  const hasLoadedRef = React.useRef<{[id: string]: boolean}>({});
-
-  useEffect(() => {
-    if (!takeoff) return;
-    if (hasLoadedRef.current[takeoffId]) return;
-    hasLoadedRef.current[takeoffId] = true;
-    loadPricingData();
-  }, [takeoffId]);
-
-  const loadPricingData = async () => {
-    if (!takeoff) return;
-    
-    setIsPricingLoading(true);
-    try {
-      const comparisons = [] as any[];
-      for (const lineItem of takeoff.lineItems.slice(0, 5)) {
-        try {
-          const comparison = await pricingOrchestrator.getDualPricing(lineItem, preferences);
-          comparisons.push(comparison);
-        } catch {}
-      }
-      setComparisons(takeoffId, comparisons);
-    } catch {} finally {
-      setIsPricingLoading(false);
-    }
-  };
+  // REMOVED: Pricing loading logic - now handled in Project Details
 
    const handleExport = async () => {
      if (!takeoff || !project) return;
@@ -398,91 +358,26 @@ export default function TakeoffResultsScreen() {
 
 
 
-      {/* Pricing Section */}
-      {showPricingSection && (
-        <View className="p-4">
-          <View className="flex-row items-center justify-between mb-3">
-            <Text className="text-lg font-semibold text-gray-900">Pricing Analysis</Text>
-            <Pressable
-              onPress={() => setShowPricingSection(false)}
-              className="p-1"
-            >
-              <Ionicons name="close" size={20} color="#6B7280" />
-            </Pressable>
+      {/* NEW: Pricing Callout (replaces old pricing section) */}
+      <View className="p-4">
+        <View className="bg-blue-50 p-4 rounded-lg border border-blue-200">
+          <View className="flex-row items-center mb-2">
+            <Ionicons name="information-circle" size={20} color="#3B82F6" />
+            <Text className="text-blue-800 font-medium ml-2">
+              Pricing Analysis Moved
+            </Text>
           </View>
-          
-          {isPricingLoading ? (
-            <View className="bg-white p-6 rounded-lg border border-gray-200 items-center">
-              <Ionicons name="time-outline" size={32} color="#6B7280" />
-              <Text className="text-gray-600 mt-2">Loading pricing data...</Text>
-            </View>
-          ) : pricingComparisons.length > 0 ? (
-            <>
-              {(() => {
-                const summary = (() => {
-                  const items = pricingComparisons;
-                  if (items.length === 0) return { totalItems: 0, averageSavings: 0, recommendedTotal: 0, liveRetailTotal: 0, baselineTotal: 0 };
-                  let liveRetailTotal = 0; let baselineTotal = 0; let recommendedTotal = 0;
-                  items.forEach(c => {
-                    liveRetailTotal += c.liveRetail.bestQuote.totalPrice;
-                    baselineTotal += c.baseline.cciAdjustedPrice;
-                    recommendedTotal += c.recommendation.preferredOption === "live_retail" ? c.liveRetail.bestQuote.totalPrice : c.baseline.cciAdjustedPrice;
-                  });
-                  const averageSavings = baselineTotal > 0 ? ((baselineTotal - recommendedTotal) / baselineTotal) * 100 : 0;
-                  return { totalItems: items.length, averageSavings, recommendedTotal, liveRetailTotal, baselineTotal };
-                })();
-                return (
-                  <PricingSummaryCard
-                    totalItems={summary.totalItems}
-                    averageSavings={summary.averageSavings}
-                    recommendedTotal={summary.recommendedTotal}
-                    liveRetailTotal={summary.liveRetailTotal}
-                    baselineTotal={summary.baselineTotal}
-                    onViewDetails={() => {}}
-                  />
-                );
-              })()}
-              
-              <Text className="text-md font-semibold text-gray-900 mb-2">Price Comparisons</Text>
-              {pricingComparisons.slice(0, 3).map((comparison) => (
-                <PricingComparisonCard
-                  key={comparison.lineItemId}
-                  comparison={comparison}
-                  onPress={() => {
-                    setSelectedComparison(comparison);
-                    setShowPricingModal(true);
-                  }}
-                />
-              ))}
-              
-              {pricingComparisons.length > 3 && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessible
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  onPress={() => setShowAllComparisons(true)}
-                  className="bg-blue-50 p-3 rounded-lg border border-blue-200 items-center"
-                >
-                  <Text className="text-blue-600 font-medium">
-                    View {pricingComparisons.length - 3} more comparisons
-                  </Text>
-                </Pressable>
-              )}
-            </>
-          ) : (
-            <View className="bg-white p-6 rounded-lg border border-gray-200 items-center">
-              <Ionicons name="pricetag-outline" size={32} color="#6B7280" />
-              <Text className="text-gray-600 mt-2">No pricing data available</Text>
-              <Pressable
-                onPress={loadPricingData}
-                className="mt-3 px-4 py-2 bg-blue-500 rounded-lg"
-              >
-                <Text className="text-white font-medium">Load Pricing</Text>
-              </Pressable>
-            </View>
-          )}
+          <Text className="text-blue-700 text-sm mb-3">
+            Pricing analysis is now available in Project Details for better organization and project-level insights.
+          </Text>
+          <Pressable
+            onPress={() => navigation.navigate("ProjectDetails", { projectId })}
+            className="bg-blue-500 px-4 py-2 rounded-lg self-start"
+          >
+            <Text className="text-white font-medium">View in Project Details</Text>
+          </Pressable>
         </View>
-      )}
+      </View>
 
       {/* Search and Filters */}
       <View className="p-4 bg-white border-b border-gray-100">
@@ -1028,43 +923,7 @@ export default function TakeoffResultsScreen() {
         </View>
       </Modal>
 
-      {/* All Comparisons Modal */}
-      <Modal visible={showAllComparisons} animationType="slide" presentationStyle="pageSheet">
-        <SafeAreaView className="flex-1 bg-white">
-          <View className="flex-row justify-between items-center px-4 py-3 border-b border-gray-200">
-            <Pressable onPress={() => setShowAllComparisons(false)}>
-              <Text className="text-blue-500 text-lg">Close</Text>
-            </Pressable>
-            <Text className="text-lg font-semibold">All Price Comparisons ({pricingComparisons.length})</Text>
-            <View style={{ width: 52 }} />
-          </View>
-          <FlatList
-            data={pricingComparisons}
-            keyExtractor={(c) => c.lineItemId}
-            contentContainerStyle={{ padding: 16 }}
-            renderItem={({ item }) => (
-              <View className="mb-3">
-                <PricingComparisonCard
-                  comparison={item}
-                  onPress={() => {
-                    setShowAllComparisons(false);
-                    setSelectedComparison(item);
-                    setShowPricingModal(true);
-                  }}
-                />
-              </View>
-            )}
-          />
-        </SafeAreaView>
-      </Modal>
-
-      {/* Pricing Detail Modal */}
-      <PricingModal
-        visible={showPricingModal}
-        onClose={() => setShowPricingModal(false)}
-        comparison={selectedComparison}
-        title="Pricing Comparison Details"
-      />
+      {/* REMOVED: Pricing modals - now handled in Project Details */}
 
        {/* Trace Modal */}
        <Modal visible={showTraceModal} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setShowTraceModal(false)}>

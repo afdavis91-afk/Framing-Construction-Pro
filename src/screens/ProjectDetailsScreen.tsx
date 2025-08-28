@@ -17,6 +17,9 @@ import { RootStackParamList } from "../navigation/AppNavigator";
 import { useConstructionStore } from "../state/constructionStore";
 import { ProjectDocument, DocumentType, StepTraceEvent } from "../types/construction";
 import { documentProcessingService } from "../services/documentProcessingService";
+import { usePricingStore } from "../state/pricingStore";
+import { usePricingRunner } from "../hooks/usePricingRunner";
+import CostOptionsModal from "../components/CostOptionsModal";
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type ProjectDetailsRouteProp = RouteProp<RootStackParamList, "ProjectDetails">;
@@ -42,8 +45,16 @@ export default function ProjectDetailsScreen() {
   const [resultTitle, setResultTitle] = useState("");
   const [resultMessage, setResultMessage] = useState("");
   const [traceDocId, setTraceDocId] = useState<string | null>(null);
+  const [showCostOptionsModal, setShowCostOptionsModal] = useState(false);
   
   const project = projects.find(p => p.id === projectId);
+  
+  // NEW: Pricing state
+  const { lastResultByProject } = usePricingStore();
+  const { isRunning, status, error, runPricingForProject } = usePricingRunner(projectId);
+  
+  const pricingResult = lastResultByProject[projectId];
+  const hasTakeoffs = (project?.takeoffs?.length || 0) > 0;
   
   React.useEffect(() => {
     if (project) {
@@ -152,6 +163,38 @@ export default function ProjectDetailsScreen() {
     } finally {
       setIsGeneratingTakeoff(false);
     }
+  };
+  
+  // NEW: Pricing handlers
+  const handleRunPricing = () => {
+    if (!hasTakeoffs) return;
+    setShowCostOptionsModal(true);
+  };
+  
+  const handlePricingConfirm = async (options: any) => {
+    try {
+      // Get line items from latest takeoff
+      const latestTakeoff = project?.takeoffs?.[0];
+      if (!latestTakeoff?.lineItems) return;
+      
+      await runPricingForProject(latestTakeoff.lineItems);
+      
+      // Navigate to pricing results
+      navigation.navigate("ProjectPricing", { projectId });
+    } catch (error) {
+      console.error("Pricing failed:", error);
+    }
+  };
+  
+  const handleViewLastResults = () => {
+    if (pricingResult) {
+      navigation.navigate("ProjectPricing", { projectId });
+    }
+  };
+  
+  const handleAudit = () => {
+    // TODO: Navigate to PricingAuditScreen focused on this project
+    console.log("Navigate to audit");
   };
 
   const getDocumentTypeIcon = (type: DocumentType) => {
@@ -462,10 +505,95 @@ export default function ProjectDetailsScreen() {
                           </Text>
                         </View>
                         <Ionicons name="chevron-forward" size={18} color="#9CA3AF" className="ml-2" />
-                      </View>
+                  </View>
                     </View>
                   </Pressable>
                 ))}
+            </View>
+          )}
+        </View>
+
+        {/* NEW: Pricing Section */}
+        <View className="p-4">
+          <View className="flex-row justify-between items-center mb-4">
+            <Text className="text-lg font-semibold text-gray-900">Pricing Analysis</Text>
+          </View>
+          
+          {!hasTakeoffs ? (
+            <View className="bg-white p-8 rounded-lg border border-gray-200 items-center">
+              <Ionicons name="pricetag-outline" size={48} color="#9CA3AF" />
+              <Text className="text-gray-600 font-medium mt-3 text-center">
+                No Takeoffs Available
+              </Text>
+              <Text className="text-gray-500 text-center mt-1">
+                Generate a takeoff first to run pricing analysis
+              </Text>
+            </View>
+          ) : (
+            <View className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+              {/* Primary CTA: Run Pricing */}
+              <Pressable
+                onPress={handleRunPricing}
+                disabled={isRunning}
+                className="p-4 border-b border-gray-100"
+              >
+                <View className="flex-row items-center justify-between">
+                  <View className="flex-row items-center">
+                    <Ionicons name="calculator" size={24} color="#3B82F6" />
+                    <View className="ml-3">
+                      <Text className="font-medium text-gray-900">Run Pricing</Text>
+                      <Text className="text-sm text-gray-500">
+                        Analyze costs for {project?.takeoffs?.[0]?.lineItems?.length || 0} line items
+                      </Text>
+                    </View>
+                  </View>
+                  {isRunning ? (
+                    <ActivityIndicator size="small" color="#3B82F6" />
+                  ) : (
+                    <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+                  )}
+                </View>
+              </Pressable>
+              
+              {/* Secondary: View Last Results */}
+              {pricingResult && (
+                <Pressable
+                  onPress={handleViewLastResults}
+                  className="p-4 border-b border-gray-100"
+                >
+                  <View className="flex-row items-center justify-between">
+                    <View className="flex-row items-center">
+                      <Ionicons name="eye-outline" size={24} color="#10B981" />
+                      <View className="ml-3">
+                        <Text className="font-medium text-gray-900">View Last Results</Text>
+                        <Text className="text-sm text-gray-500">
+                          Generated {new Date(pricingResult.asOfISO).toLocaleString()}
+                        </Text>
+                      </View>
+                    </View>
+                    <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+                  </View>
+                </Pressable>
+              )}
+              
+              {/* Tertiary: Audit */}
+              <Pressable
+                onPress={handleAudit}
+                className="p-4"
+              >
+                <View className="flex-row items-center justify-between">
+                  <View className="flex-row items-center">
+                    <Ionicons name="document-text-outline" size={24} color="#F59E0B" />
+                    <View className="ml-3">
+                      <Text className="font-medium text-gray-900">Audit</Text>
+                      <Text className="text-sm text-gray-500">
+                        Review pricing decisions and assumptions
+                      </Text>
+                    </View>
+                  </View>
+                  <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+                </View>
+              </Pressable>
             </View>
           )}
         </View>
@@ -490,6 +618,13 @@ export default function ProjectDetailsScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* NEW: Cost Options Modal */}
+      <CostOptionsModal
+        visible={showCostOptionsModal}
+        onClose={() => setShowCostOptionsModal(false)}
+        onConfirm={handlePricingConfirm}
+      />
 
       {/* Trace Details Modal */}
       <Modal
