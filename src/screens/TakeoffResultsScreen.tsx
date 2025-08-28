@@ -502,7 +502,6 @@ export default function TakeoffResultsScreen() {
                           return false;
                         }
                       }).length / filteredAndSortedItems.length : 0
-                    }
                   }}
                 />
               </View>
@@ -710,7 +709,7 @@ export default function TakeoffResultsScreen() {
                     <Text className={`text-sm ${
                       selectedNormalizationConfidence === "low" ? "text-white font-medium" : "text-red-700"
                     }`}>
-                      Low (<60%)
+                      Low (&lt;60%)
                     </Text>
                   </Pressable>
                 </View>
