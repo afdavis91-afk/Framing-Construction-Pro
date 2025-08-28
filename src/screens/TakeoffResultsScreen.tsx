@@ -378,9 +378,9 @@ export default function TakeoffResultsScreen() {
                  <Text className="text-xs" style={{ color: "#2563EB" }}>Review decisions</Text>
                </Pressable>
              )}
-             <Pressable onPress={() => setShowTraceModal(true)} className="px-3 py-2 rounded border border-gray-300">
-               <Text className="text-xs text-gray-700">View processing details</Text>
-             </Pressable>
+              <Pressable onPress={() => setShowTraceModal(true)} className="px-3 py-2 rounded border border-gray-300">
+                <Text className="text-xs text-gray-700">View processing details{flagsView.length > 0 ? ` (${flagsView.length})` : ""}</Text>
+              </Pressable>
            </View>
          </View>
          {decisions.length > 0 && (
@@ -397,105 +397,6 @@ export default function TakeoffResultsScreen() {
        </View>
 
 
-      {/* Flags Section */}
-      {flagsView.length > 0 && (
-        <View className="p-4">
-          <Text className="text-lg font-semibold text-gray-900 mb-3">Flags & Issues</Text>
-           {flagsView.map((flag, index) => (
-             <View 
-               key={index}
-               className={`p-3 rounded-lg mb-2 border ${
-                 flag.type === "ASSUMPTION"
-                   ? "bg-green-50 border-green-200"
-                   : flag.severity === "critical" 
-                   ? "bg-red-50 border-red-200"
-                   : flag.severity === "high"
-                   ? "bg-orange-50 border-orange-200"
-                   : flag.severity === "medium"
-                   ? "bg-yellow-50 border-yellow-200"
-                   : "bg-blue-50 border-blue-200"
-               }`}
-             >
-              <View className="flex-row items-start">
-                 <Ionicons 
-                   name={
-                     flag.type === "ASSUMPTION"
-                       ? "bulb-outline"
-                       : flag.severity === "critical" || flag.severity === "high"
-                       ? "warning"
-                       : "information-circle"
-                   }
-                   size={20}
-                   color={
-                     flag.type === "ASSUMPTION"
-                       ? "#10B981"
-                       : flag.severity === "critical" 
-                       ? "#EF4444"
-                       : flag.severity === "high"
-                       ? "#F97316"
-                       : flag.severity === "medium"
-                       ? "#EAB308"
-                       : "#3B82F6"
-                   }
-                 />
-                <View className="flex-1 ml-2">
-                   <Text className={`font-medium ${
-                     flag.type === "ASSUMPTION"
-                       ? "text-green-800"
-                       : flag.severity === "critical" 
-                       ? "text-red-800"
-                       : flag.severity === "high"
-                       ? "text-orange-800"
-                       : flag.severity === "medium"
-                       ? "text-yellow-800"
-                       : "text-blue-800"
-                   }`}>
-                     {flag.type === "ASSUMPTION" ? "Intelligent Assumption" : flag.type.replace(/_/g, " ")}
-                   </Text>
-                   <Text className={`text-sm mt-1 ${
-                     flag.type === "ASSUMPTION"
-                       ? "text-green-700"
-                       : flag.severity === "critical" 
-                       ? "text-red-700"
-                       : flag.severity === "high"
-                       ? "text-orange-700"
-                       : flag.severity === "medium"
-                       ? "text-yellow-700"
-                       : "text-blue-700"
-                   }`}>
-                     {flag.message}
-                   </Text>
-                   {Array.isArray(flag.sheets) && flag.sheets.length > 0 && (
-                     <Text className={`text-xs mt-1 ${
-                       flag.type === "ASSUMPTION"
-                         ? "text-green-600"
-                         : flag.severity === "critical" 
-                         ? "text-red-600"
-                         : flag.severity === "high"
-                         ? "text-orange-600"
-                         : flag.severity === "medium"
-                         ? "text-yellow-600"
-                         : "text-blue-600"
-                     }`}>
-                       {flag.type === "ASSUMPTION" ? "Applied to: " : "Sheets: "}{(flag.sheets || []).join(", ")}
-                     </Text>
-                   )}
-                </View>
-              </View>
-            </View>
-          ))}
-
-          {/* Reprocess CTA when warnings or empty */}
-          {(flagsView.some(f => ["PROCESSING_WARNING", "INCOMPLETE_MATERIAL_CAPTURE"].includes((f as any).type)) || allItems.length === 0) && (
-            <Pressable
-              onPress={() => navigation.navigate("ProjectDetails", { projectId })}
-              className="mt-2 bg-gray-900 p-3 rounded-lg items-center"
-            >
-              <Text className="text-white font-medium">Reprocess now</Text>
-            </Pressable>
-          )}
-        </View>
-      )}
 
       {/* Pricing Section */}
       {showPricingSection && (
@@ -1175,26 +1076,69 @@ export default function TakeoffResultsScreen() {
              <Text className="text-lg font-semibold">Processing Details</Text>
              <View style={{ width: 52 }} />
            </View>
-           <ScrollView className="flex-1 p-4">
-             {traceEvents.length === 0 ? (
-               <View className="bg-gray-50 p-4 rounded-lg border border-gray-200 items-center">
-                 <Ionicons name="information-circle-outline" size={32} color="#6B7280" />
-                 <Text className="text-gray-600 mt-2">No details available</Text>
-               </View>
-             ) : (
-               traceEvents.map((ev, idx) => (
-                 <View key={`${ev.timestamp}-${idx}`} className="mb-2 p-3 rounded-lg border border-gray-200 bg-white">
-                   <Text className="text-xs text-gray-500">{new Date(ev.timestamp).toLocaleString()}</Text>
-                   <Text className="text-gray-900 font-medium mt-1">{ev.type.replace(/_/g, " ")}</Text>
-                   {ev.stepId ? <Text className="text-gray-700">Step: {ev.stepId}</Text> : null}
-                   {typeof ev.attempt === "number" ? <Text className="text-gray-700">Attempt: {ev.attempt}</Text> : null}
-                   {typeof ev.latencyMs === "number" ? <Text className="text-gray-700">Latency: {ev.latencyMs} ms</Text> : null}
-                   {ev.error ? <Text className="text-red-700 mt-1">{ev.error}</Text> : null}
-                   {ev.message ? <Text className="text-gray-700 mt-1">{ev.message}</Text> : null}
-                 </View>
-               ))
-             )}
-           </ScrollView>
+            <ScrollView className="flex-1 p-4">
+              {/* Flags & Issues moved here */}
+              <View className="mb-4">
+                <Text className="text-lg font-semibold text-gray-900 mb-3">Flags & Issues {flagsView.length > 0 ? `(${flagsView.length})` : ""}</Text>
+                {flagsView.length === 0 ? (
+                  <View className="bg-green-50 p-3 rounded-lg border border-green-200 items-center">
+                    <Ionicons name="checkmark-circle" size={20} color="#10B981" />
+                    <Text className="text-green-700 mt-2">No issues found for this run</Text>
+                  </View>
+                ) : (
+                  flagsView.map((flag, index) => {
+                    const sev = (flag.severity || "low") as any;
+                    const colorMap: Record<string, string> = { critical: "#EF4444", high: "#F97316", medium: "#EAB308", low: "#3B82F6" };
+                    const color = colorMap[sev] || "#3B82F6";
+                    const bg = `${color}20`;
+                    const icon = flag.type === "ASSUMPTION" ? "bulb-outline" : (sev === "critical" || sev === "high") ? "warning" : "information-circle";
+                    return (
+                      <View key={index} className="p-3 rounded-lg border mb-2" style={{ backgroundColor: bg, borderColor: color + "40" }}>
+                        <View className="flex-row items-start">
+                          <Ionicons name={icon as any} size={20} color={flag.type === "ASSUMPTION" ? "#10B981" : color} />
+                          <View className="flex-1 ml-2">
+                            <Text className="font-medium" style={{ color }}>{flag.type === "ASSUMPTION" ? "Intelligent Assumption" : String(flag.type).replace(/_/g, " ")}</Text>
+                            <Text className="text-sm mt-1" style={{ color }}>{flag.message}</Text>
+                            {Array.isArray((flag as any).sheets) && (flag as any).sheets.length > 0 ? (
+                              <Text className="text-xs mt-1" style={{ color }}>{flag.type === "ASSUMPTION" ? "Applied to: " : "Sheets: "}{((flag as any).sheets || []).join(", ")}</Text>
+                            ) : null}
+                          </View>
+                        </View>
+                      </View>
+                    );
+                  })
+                )}
+                {(flagsView.length > 0 || allItems.length === 0) && (
+                  <Pressable
+                    onPress={() => navigation.navigate("ProjectDetails", { projectId })}
+                    className="mt-2 bg-gray-900 p-3 rounded-lg items-center"
+                  >
+                    <Text className="text-white font-medium">Reprocess now</Text>
+                  </Pressable>
+                )}
+              </View>
+
+              {/* Trace events */}
+              <Text className="text-lg font-semibold text-gray-900 mb-2">Processing Trace</Text>
+              {traceEvents.length === 0 ? (
+                <View className="bg-gray-50 p-4 rounded-lg border border-gray-200 items-center">
+                  <Ionicons name="information-circle-outline" size={32} color="#6B7280" />
+                  <Text className="text-gray-600 mt-2">No details available</Text>
+                </View>
+              ) : (
+                traceEvents.map((ev, idx) => (
+                  <View key={`${ev.timestamp}-${idx}`} className="mb-2 p-3 rounded-lg border border-gray-200 bg-white">
+                    <Text className="text-xs text-gray-500">{new Date(ev.timestamp).toLocaleString()}</Text>
+                    <Text className="text-gray-900 font-medium mt-1">{ev.type.replace(/_/g, " ")}</Text>
+                    {ev.stepId ? <Text className="text-gray-700">Step: {ev.stepId}</Text> : null}
+                    {typeof ev.attempt === "number" ? <Text className="text-gray-700">Attempt: {ev.attempt}</Text> : null}
+                    {typeof ev.latencyMs === "number" ? <Text className="text-gray-700">Latency: {ev.latencyMs} ms</Text> : null}
+                    {ev.error ? <Text className="text-red-700 mt-1">{ev.error}</Text> : null}
+                    {ev.message ? <Text className="text-gray-700 mt-1">{ev.message}</Text> : null}
+                  </View>
+                ))
+              )}
+            </ScrollView>
          </SafeAreaView>
        </Modal>
 
