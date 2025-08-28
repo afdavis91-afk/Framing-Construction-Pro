@@ -1,8 +1,9 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { View, Text, Pressable } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { TakeoffLineItem, ProjectDocument } from "../types/construction";
 import { enableAuditTrail } from "../pipeline/featureFlags";
+import { MaterialSpecNormalizer } from "../pricing/MaterialSpecNormalizer";
 
 export default function LineItemCard({
   item,
@@ -18,6 +19,20 @@ export default function LineItemCard({
   const [expanded, setExpanded] = useState(false);
 
   const isSheathing = item.context.scope.toLowerCase().includes("sheathing") || /osb|plywood|sheathing/i.test(item.material.spec);
+
+  // Normalize the material spec for pricing system compatibility
+  const normalizedSpec = useMemo(() => {
+    try {
+      return MaterialSpecNormalizer.normalizeSpec(item.material.spec);
+    } catch (error) {
+      console.warn(`Failed to normalize material spec for ${item.itemId}:`, error);
+      return null;
+    }
+  }, [item.material.spec]);
+
+  // Determine if the spec needs normalization (shows warning if confidence is low)
+  const needsNormalization = normalizedSpec && normalizedSpec.confidence < 0.6;
+  const hasNormalization = normalizedSpec && normalizedSpec.confidence >= 0.6;
  
   const confidenceColor = item.confidence >= 0.8 ? "bg-green-500" : item.confidence >= 0.6 ? "bg-yellow-500" : "bg-red-500";
   const confidenceBadgeBg = item.confidence >= 0.8 ? "bg-green-100" : item.confidence >= 0.6 ? "bg-yellow-100" : "bg-red-100";
@@ -56,6 +71,42 @@ export default function LineItemCard({
           {!isSheathing && item.material.species && ` ${item.material.species}`}
           {item.material.treatment && ` (${item.material.treatment})`}
         </Text>
+
+        {/* Normalized Material Spec for Pricing */}
+        {hasNormalization && (
+          <View className="mb-2 p-2 bg-green-50 border border-green-200 rounded">
+            <View className="flex-row items-center mb-1">
+              <Ionicons name="checkmark-circle" size={16} color="#059669" />
+              <Text className="text-xs font-medium text-green-700 ml-1">
+                Pricing-Ready Spec
+              </Text>
+            </View>
+            <Text className="text-sm text-green-800 font-medium">
+              {normalizedSpec.normalizedSpec}
+            </Text>
+            <Text className="text-xs text-green-600 mt-1">
+              Category: {normalizedSpec.category} • Confidence: {Math.round(normalizedSpec.confidence * 100)}%
+            </Text>
+          </View>
+        )}
+
+        {/* Normalization Warning */}
+        {needsNormalization && (
+          <View className="mb-2 p-2 bg-yellow-50 border border-yellow-200 rounded">
+            <View className="flex-row items-center mb-1">
+              <Ionicons name="warning" size={16} color="#D97706" />
+              <Text className="text-xs font-medium text-yellow-700 ml-1">
+                Spec May Need Review
+              </Text>
+            </View>
+            <Text className="text-sm text-yellow-800">
+              {normalizedSpec.normalizedSpec}
+            </Text>
+            <Text className="text-xs text-yellow-600 mt-1">
+              Low confidence ({Math.round(normalizedSpec.confidence * 100)}%) - pricing may fail
+            </Text>
+          </View>
+        )}
 
         {/* Enhanced material details for structural members */}
         {(item.material.joistType || item.material.rafterType || item.material.beamType || item.material.hangerType) && (
@@ -190,7 +241,98 @@ export default function LineItemCard({
               </View>
             ))}
 
-            {/* Enrichment Results */}
+            {/* Material Spec Normalization Details */}
+          {normalizedSpec && (
+            <View className="mb-3">
+              <Text className="text-sm font-semibold text-gray-900 mb-2">Material Spec Normalization</Text>
+              
+              <View className="mb-2">
+                <Text className="text-xs font-medium text-gray-700 mb-1">Original Spec:</Text>
+                <Text className="text-sm text-gray-600 font-mono">{item.material.spec}</Text>
+              </View>
+
+              <View className="mb-2">
+                <Text className="text-xs font-medium text-gray-700 mb-1">Normalized Spec:</Text>
+                <Text className="text-sm text-gray-800 font-medium">{normalizedSpec.normalizedSpec}</Text>
+              </View>
+
+              <View className="mb-2">
+                <Text className="text-xs font-medium text-gray-700 mb-1">Category:</Text>
+                <Text className="text-sm text-gray-600">{normalizedSpec.category}</Text>
+              </View>
+
+              {normalizedSpec.species && (
+                <View className="mb-2">
+                  <Text className="text-xs font-medium text-gray-700 mb-1">Species:</Text>
+                  <Text className="text-sm text-gray-600">{normalizedSpec.species}</Text>
+                </View>
+              )}
+
+              {normalizedSpec.grade && (
+                <View className="mb-2">
+                  <Text className="text-xs font-medium text-gray-700 mb-1">Grade:</Text>
+                  <Text className="text-sm text-gray-600">{normalizedSpec.grade}</Text>
+                </View>
+              )}
+
+              {normalizedSpec.treatment && (
+                <View className="mb-2">
+                  <Text className="text-xs font-medium text-gray-700 mb-1">Treatment:</Text>
+                  <Text className="text-sm text-gray-600">{normalizedSpec.treatment}</Text>
+                </View>
+              )}
+
+              {normalizedSpec.purpose && (
+                <View className="mb-2">
+                  <Text className="text-xs font-medium text-gray-700 mb-1">Purpose:</Text>
+                  <Text className="text-sm text-gray-600">{normalizedSpec.purpose}</Text>
+                </View>
+              )}
+
+              <View className="mb-2">
+                <Text className="text-xs font-medium text-gray-700 mb-1">Dimensions:</Text>
+                <Text className="text-sm text-gray-600">
+                  {Object.entries(normalizedSpec.dimensions)
+                    .filter(([_, value]) => value !== undefined)
+                    .map(([key, value]) => `${key}: ${value}`)
+                    .join(', ') || 'None detected'}
+                </Text>
+              </View>
+
+              <View className="mb-2">
+                <Text className="text-xs font-medium text-gray-700 mb-1">Confidence Score:</Text>
+                <View className="flex-row items-center">
+                  <View className={`w-3 h-3 rounded-full mr-2 ${
+                    normalizedSpec.confidence >= 0.8 ? 'bg-green-500' : 
+                    normalizedSpec.confidence >= 0.6 ? 'bg-yellow-500' : 'bg-red-500'
+                  }`} />
+                  <Text className={`text-sm font-medium ${
+                    normalizedSpec.confidence >= 0.8 ? 'text-green-700' : 
+                    normalizedSpec.confidence >= 0.6 ? 'text-yellow-700' : 'text-red-700'
+                  }`}>
+                    {Math.round(normalizedSpec.confidence * 100)}% - {
+                      normalizedSpec.confidence >= 0.8 ? 'High' : 
+                      normalizedSpec.confidence >= 0.6 ? 'Medium' : 'Low'
+                    } Confidence
+                  </Text>
+                </View>
+              </View>
+
+              <View className="mb-2">
+                <Text className="text-xs font-medium text-gray-700 mb-1">Pricing Impact:</Text>
+                <Text className="text-sm text-gray-600">
+                  {normalizedSpec.confidence >= 0.8 
+                    ? '✅ This spec should generate accurate pricing'
+                    : normalizedSpec.confidence >= 0.6 
+                    ? '⚠️ This spec may have limited pricing options'
+                    : '❌ This spec may cause pricing failures (NaN)'
+                  }
+                </Text>
+              </View>
+            </View>
+          )}
+
+          {/* Enrichment Results */}
           {item.enrichmentData && (
             <View className="mb-3">
               <Text className="text-sm font-semibold text-gray-900 mb-2">Enrichment Results</Text>

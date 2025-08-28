@@ -116,11 +116,12 @@ export default function TakeoffResultsScreen() {
   const [showFilters, setShowFilters] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [minConfidence, setMinConfidence] = useState<number>(0);
-   const [selectedUOM, setSelectedUOM] = useState<string>("all");
-   const [searchText, setSearchText] = useState<string>("");
-   const [sortBy, setSortBy] = useState<SortType>("default");
-   const [viewMode, setViewMode] = useState<"list" | "grid">("list");
-   const [selectedLevel, setSelectedLevel] = useState<string>("all");
+  const [selectedUOM, setSelectedUOM] = useState<string>("all");
+  const [searchText, setSearchText] = useState<string>("");
+  const [sortBy, setSortBy] = useState<SortType>("default");
+  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
+  const [selectedLevel, setSelectedLevel] = useState<string>("all");
+  const [selectedNormalizationConfidence, setSelectedNormalizationConfidence] = useState<string>("all");
 
 
   // Result feedback modal
@@ -175,6 +176,27 @@ export default function TakeoffResultsScreen() {
 
      if (selectedLevel !== "all") {
        filtered = filtered.filter(item => (item.context.level || "").toLowerCase() === selectedLevel.toLowerCase());
+     }
+
+     // Filter by normalization confidence
+     if (selectedNormalizationConfidence !== "all") {
+       filtered = filtered.filter(item => {
+         try {
+           const normalized = require('../pricing/MaterialSpecNormalizer').MaterialSpecNormalizer.normalizeSpec(item.material.spec);
+           switch (selectedNormalizationConfidence) {
+             case "high":
+               return normalized.confidence >= 0.8;
+             case "medium":
+               return normalized.confidence >= 0.6 && normalized.confidence < 0.8;
+             case "low":
+               return normalized.confidence < 0.6;
+             default:
+               return true;
+           }
+         } catch {
+           return selectedNormalizationConfidence === "low"; // Failed normalization counts as low
+         }
+       });
      }
 
 
@@ -379,6 +401,120 @@ export default function TakeoffResultsScreen() {
         </View>
       </View>
 
+      {/* Material Spec Normalization Summary */}
+      <View className="px-4 mb-4">
+        <View className="bg-gradient-to-r from-green-50 to-blue-50 p-4 rounded-lg border border-green-200">
+          <View className="flex-row items-center mb-2">
+            <Ionicons name="construct" size={20} color="#059669" />
+            <Text className="text-green-800 font-medium ml-2">
+              Material Spec Normalization
+            </Text>
+          </View>
+          <Text className="text-green-700 text-sm mb-3">
+            Your material specs are automatically normalized for the pricing system to prevent NaN pricing issues.
+          </Text>
+          
+          {/* Normalization Stats */}
+          <View className="mb-3">
+            <Text className="text-xs font-medium text-green-700 mb-2">Normalization Confidence Distribution</Text>
+            <View className="flex-row justify-between items-center">
+              <View className="flex-row items-center">
+                <View className="w-3 h-3 rounded-full bg-green-500 mr-2" />
+                <Text className="text-sm text-green-700">
+                  {filteredAndSortedItems.filter(item => {
+                    try {
+                      const normalized = require('../pricing/MaterialSpecNormalizer').MaterialSpecNormalizer.normalizeSpec(item.material.spec);
+                      return normalized.confidence >= 0.8;
+                    } catch {
+                      return false;
+                    }
+                  }).length} High
+                </Text>
+              </View>
+              <View className="flex-row items-center">
+                <View className="w-3 h-3 rounded-full bg-yellow-500 mr-2" />
+                <Text className="text-sm text-yellow-700">
+                  {filteredAndSortedItems.filter(item => {
+                    try {
+                      const normalized = require('../pricing/MaterialSpecNormalizer').MaterialSpecNormalizer.normalizeSpec(item.material.spec);
+                      return normalized.confidence >= 0.6 && normalized.confidence < 0.8;
+                    } catch {
+                      return false;
+                    }
+                  }).length} Medium
+                </Text>
+              </View>
+              <View className="flex-row items-center">
+                <View className="w-3 h-3 rounded-full bg-red-500 mr-2" />
+                <Text className="text-sm text-red-700">
+                  {filteredAndSortedItems.filter(item => {
+                    try {
+                      const normalized = require('../pricing/MaterialSpecNormalizer').MaterialSpecNormalizer.normalizeSpec(item.material.spec);
+                      return normalized.confidence < 0.6;
+                    } catch {
+                      return false;
+                    }
+                  }).length} Low
+                </Text>
+              </View>
+            </View>
+            
+            {/* Progress Bar */}
+            <View className="mt-2 bg-gray-200 rounded-full h-2">
+              <View className="flex-row h-2 rounded-full overflow-hidden">
+                <View 
+                  className="bg-green-500 h-2" 
+                  style={{ 
+                    flex: filteredAndSortedItems.length > 0 ? 
+                      filteredAndSortedItems.filter(item => {
+                        try {
+                          const normalized = require('../pricing/MaterialSpecNormalizer').MaterialSpecNormalizer.normalizeSpec(item.material.spec);
+                          return normalized.confidence >= 0.8;
+                        } catch {
+                          return false;
+                        }
+                      }).length / filteredAndSortedItems.length : 0
+                  }}
+                />
+                <View 
+                  className="bg-yellow-500 h-2" 
+                  style={{ 
+                    flex: filteredAndSortedItems.length > 0 ? 
+                      filteredAndSortedItems.filter(item => {
+                        try {
+                          const normalized = require('../pricing/MaterialSpecNormalizer').MaterialSpecNormalizer.normalizeSpec(item.material.spec);
+                          return normalized.confidence >= 0.6 && normalized.confidence < 0.8;
+                        } catch {
+                          return false;
+                        }
+                      }).length / filteredAndSortedItems.length : 0
+                  }}
+                />
+                <View 
+                  className="bg-red-500 h-2" 
+                  style={{ 
+                    flex: filteredAndSortedItems.length > 0 ? 
+                      filteredAndSortedItems.filter(item => {
+                        try {
+                          const normalized = require('../pricing/MaterialSpecNormalizer').MaterialSpecNormalizer.normalizeSpec(item.material.spec);
+                          return normalized.confidence < 0.6;
+                        } catch {
+                          return false;
+                        }
+                      }).length / filteredAndSortedItems.length : 0
+                    }
+                  }}
+                />
+              </View>
+            </View>
+          </View>
+          
+          <Text className="text-xs text-green-600 mt-2">
+            Expand any line item to see detailed normalization information and pricing impact.
+          </Text>
+        </View>
+      </View>
+
       {/* Search and Filters */}
       <View className="p-4 bg-white border-b border-gray-100">
         {/* Search Bar */}
@@ -513,6 +649,72 @@ export default function TakeoffResultsScreen() {
                   </View>
                 </ScrollView>
               </View>
+            </View>
+
+            {/* Normalization Confidence Filter */}
+            <View className="mt-3">
+              <Text className="font-medium text-gray-700 mb-2">Normalization Confidence</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View className="flex-row space-x-2">
+                  <Pressable
+                    onPress={() => setSelectedNormalizationConfidence("all")}
+                    className={`px-3 py-2 rounded-full ${
+                      selectedNormalizationConfidence === "all" ? "bg-blue-500" : "bg-white border border-gray-300"
+                    }`}
+                  >
+                    <Text className={`text-sm ${
+                      selectedNormalizationConfidence === "all" ? "text-white font-medium" : "text-gray-700"
+                    }`}>
+                      All
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setSelectedNormalizationConfidence("high")}
+                    className={`px-3 py-2 rounded-full flex-row items-center ${
+                      selectedNormalizationConfidence === "high" ? "bg-green-500" : "bg-white border border-gray-300"
+                    }`}
+                  >
+                    <View className={`w-2 h-2 rounded-full mr-1 ${
+                      selectedNormalizationConfidence === "high" ? "bg-white" : "bg-green-500"
+                    }`} />
+                    <Text className={`text-sm ${
+                      selectedNormalizationConfidence === "high" ? "text-white font-medium" : "text-green-700"
+                    }`}>
+                      High (≥80%)
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setSelectedNormalizationConfidence("medium")}
+                    className={`px-3 py-2 rounded-full flex-row items-center ${
+                      selectedNormalizationConfidence === "medium" ? "bg-yellow-500" : "bg-white border border-gray-300"
+                    }`}
+                  >
+                    <View className={`w-2 h-2 rounded-full mr-1 ${
+                      selectedNormalizationConfidence === "medium" ? "bg-white" : "bg-yellow-500"
+                    }`} />
+                    <Text className={`text-sm ${
+                      selectedNormalizationConfidence === "medium" ? "text-white font-medium" : "text-yellow-700"
+                    }`}>
+                      Medium (60-79%)
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setSelectedNormalizationConfidence("low")}
+                    className={`px-3 py-2 rounded-full flex-row items-center ${
+                      selectedNormalizationConfidence === "low" ? "bg-red-500" : "bg-white border border-gray-300"
+                    }`}
+                  >
+                    <View className={`w-2 h-2 rounded-full mr-1 ${
+                      selectedNormalizationConfidence === "low" ? "bg-white" : "bg-red-500"
+                    }`} />
+                    <Text className={`text-sm ${
+                      selectedNormalizationConfidence === "low" ? "text-white font-medium" : "text-red-700"
+                    }`}>
+                      Low (<60%)
+                    </Text>
+                  </Pressable>
+                </View>
+              </ScrollView>
             </View>
 
             {availableUOMs.length > 1 && (
