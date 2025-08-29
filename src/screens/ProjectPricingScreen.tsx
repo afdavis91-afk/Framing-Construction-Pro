@@ -7,6 +7,7 @@ import { usePricingStore } from "../state/pricingStore";
 import { useConstructionStore } from "../state/constructionStore";
 import PricingResultsList from "../components/pricing/PricingResultsList";
 import TotalProjectCostCard from "../components/pricing/TotalProjectCostCard";
+import { ScraperService } from "../services/scraping/ScraperService";
 
 type ProjectPricingRouteProp = RouteProp<RootStackParamList, "ProjectPricing">;
 
@@ -15,7 +16,7 @@ export default function ProjectPricingScreen() {
   const navigation = useNavigation<any>();
   const { projectId } = route.params;
   
-  const { lastResultByProject } = usePricingStore();
+  const { lastResultByProject, runPricing, status } = usePricingStore();
   const result = lastResultByProject[projectId];
   const { projects } = useConstructionStore();
   const project = projects.find(p => p.id === projectId);
@@ -52,6 +53,20 @@ export default function ProjectPricingScreen() {
           <View>
             <Text className="text-lg font-semibold text-gray-900 mb-1">Project Pricing</Text>
             <Text className="text-sm text-gray-500">{result.lines.length} items priced</Text>
+          </View>
+          <View className="flex-row">
+            <Pressable
+              onPress={async () => { await ScraperService.clearCache(); if (takeoff) { await runPricing(projectId, takeoff.lineItems); } }}
+              className="px-3 py-2 rounded border border-gray-300 mr-2"
+            >
+              <Text className="text-xs text-gray-700">Clear Cache</Text>
+            </Pressable>
+            <Pressable
+              onPress={async () => { if (takeoff) { await runPricing(projectId, takeoff.lineItems); } }}
+              className="px-3 py-2 rounded border border-blue-500"
+            >
+              <Text className="text-xs text-blue-600">Refresh</Text>
+            </Pressable>
           </View>
         </View>
       </View>

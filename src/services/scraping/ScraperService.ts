@@ -6,63 +6,24 @@ export type ScrapeResult = {
   vendor: string;
   confidence: number;
   source: "scrape" | "api";
+  stale?: boolean;
+  packSize?: number;
+  matchedVia?: "jsonld" | "meta" | "regex";
 };
 
-export type Retailer = {
-  name: string;
+export type RetailerAdapter = {
   id: string;
-  searchUrl: (q: string, zip?: string) => string;
-  priceRegexes: RegExp[];
-  resultLinkSelector?: RegExp;
+  name: string;
+  buildSearchUrl: (query: string, zip?: string) => string;
+  extractFirstResultUrl: (html: string) => string | null;
+  extractPriceFromDetail: (html: string) => { price: number | null; packSize?: number; matchedVia?: ScrapeResult["matchedVia"]; };
 };
 
-const RETAILERS: Retailer[] = [
-  {
-    name: "Home Depot",
-    id: "home_depot",
-    searchUrl: (q) => `https://www.homedepot.com/s/${encodeURIComponent(q)}`,
-    priceRegexes: [/(?:\$|USD\s*)(\d{1,4}(?:[.,]\d{2})?)/i],
-  },
-  {
-    name: "Lowe's",
-    id: "lowes",
-    searchUrl: (q) => `https://www.lowes.com/search?searchTerm=${encodeURIComponent(q)}`,
-    priceRegexes: [/(?:\$|USD\s*)(\d{1,4}(?:[.,]\d{2})?)/i],
-  },
-  {
-    name: "Menards",
-    id: "menards",
-    searchUrl: (q) => `https://www.menards.com/main/search.html?search=${encodeURIComponent(q)}`,
-    priceRegexes: [/(?:\$|USD\s*)(\d{1,4}(?:[.,]\d{2})?)/i],
-  },
-];
-
+const TIMEOUT_MS = Number(process.env.EXPO_PUBLIC_SCRAPE_TIMEOUT_MS || 15000);
 const TTL_HOURS = Number(process.env.EXPO_PUBLIC_SCRAPE_TTL_HOURS || 4);
-const TIMEOUT_MS = Number(process.env.EXPO_PUBLIC_SCRAPE_TIMEOUT_MS || 12000);
 
 function cacheKey(retailerId: string, query: string, zip?: string) {
-  return `scrape:${retailerId}:${zip || ""}:${query.toLowerCase()}`;
-}
-
-async function getCached(retailerId: string, query: string, zip?: string): Promise<ScrapeResult | null> {
-  try {
-    const key = cacheKey(retailerId, query, zip);
-    const raw = await AsyncStorage.getItem(key);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (Date.now() - parsed.savedAt > TTL_HOURS * 3600 * 1000) {
-      await AsyncStorage.removeItem(key);
-      return null;
-    }
-    return parsed.data as ScrapeResult;
-  } catch {
-    return null;
-  }
-}
-
-async function setCached(retailerId: string, query: string, data: ScrapeResult, zip?: string) {
-  const key = cacheKey(retailerId, query, zip);
-  await AsyncStorage.setItem(key, JSON.stringify({ savedAt: Date.now(), data }));
+  return `scrape:${retailerId}:${(zip || "").toLowerCase()}:${query.toLowerCase()}`;
 }
 
 async function fetchWithTimeout(url: string): Promise<string> {
@@ -76,50 +37,170 @@ async function fetchWithTimeout(url: string): Promise<string> {
       },
       signal: controller.signal,
     } as any);
-    const html = await res.text();
-    return html;
+    return await res.text();
   } finally {
     clearTimeout(id);
   }
 }
 
-function parsePrice(html: string, patterns: RegExp[]): number | null {
-  // Try a few times to avoid false positives (like per thousand)
-  for (const re of patterns) {
-    const m = re.exec(html);
-    if (m && m[1]) {
-      const num = parseFloat(m[1].replace(/,/g, ""));
-      if (Number.isFinite(num)) return num;
+function extractJsonLdPrice(html: string): { price: number | null } {
+  try {
+    const blocks = html.match(/<script[^>]*type=["']application\/(?:ld\+json)["'][^>]*>([\s\S]*?)<\/script>/gi) || [];
+    for (const block of blocks) {
+      const m = block.replace(/<script[^>]*>/i, "").replace(/<\/script>/i, "");
+      // avoid JSON.parse issues, do a lenient price search first
+      const priceMatch = m.match(/"price"\s*:\s*"?(\d{1,5}(?:\.\d{1,2})?)"?/i);
+      if (priceMatch) {
+        const n = parseFloat(priceMatch[1]);
+        if (Number.isFinite(n)) return { price: n };
+      }
     }
+  } catch {}
+  return { price: null };
+}
+
+function extractMetaPrice(html: string): { price: number | null } {
+  const meta = html.match(/itemprop=["']price["'][^>]*content=["'](\d{1,5}(?:\.\d{1,2})?)["']/i);
+  if (meta) {
+    const n = parseFloat(meta[1]);
+    if (Number.isFinite(n)) return { price: n };
   }
-  return null;
+  return { price: null };
+}
+
+function extractRegexPrice(html: string): { price: number | null } {
+  const re = /(\$|USD\s*)(\d{1,4}(?:[.,]\d{2})?)(?!\s*\/\s*1000)/i; // avoid per-thousand
+  const m = re.exec(html);
+  if (m) {
+    const n = parseFloat(m[2].replace(/,/g, ""));
+    if (Number.isFinite(n)) return { price: n };
+  }
+  return { price: null };
+}
+
+function extractPackSize(text: string): number | undefined {
+  const m = text.match(/(\d{1,3})\s*[-\s]*pack|\((\d{1,3})\s*pack\)/i);
+  const n = m ? parseInt(m[1] || m[2], 10) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
+// Retailer adapters (simple regex heuristics)
+const HomeDepot: RetailerAdapter = {
+  id: "home_depot",
+  name: "Home Depot",
+  buildSearchUrl: (q) => `https://www.homedepot.com/s/${encodeURIComponent(q)}`,
+  extractFirstResultUrl: (html) => {
+    const m = html.match(/href=\"(\/p\/[^"]+)\"/i);
+    return m ? `https://www.homedepot.com${m[1]}` : null;
+  },
+  extractPriceFromDetail: (html) => {
+    let matchedVia: ScrapeResult["matchedVia"] | undefined;
+    let p = extractJsonLdPrice(html).price; if (p != null) matchedVia = "jsonld";
+    if (p == null) { const m = extractMetaPrice(html).price; if (m != null) { p = m; matchedVia = "meta"; } }
+    if (p == null) { const r = extractRegexPrice(html).price; if (r != null) { p = r; matchedVia = "regex"; } }
+    const pack = extractPackSize(html);
+    return { price: p, packSize: pack, matchedVia };
+  }
+};
+
+const Lowes: RetailerAdapter = {
+  id: "lowes",
+  name: "Lowe's",
+  buildSearchUrl: (q) => `https://www.lowes.com/search?searchTerm=${encodeURIComponent(q)}`,
+  extractFirstResultUrl: (html) => {
+    const m = html.match(/href=\"(\/pd\/[^"]+)\"/i);
+    return m ? `https://www.lowes.com${m[1]}` : null;
+  },
+  extractPriceFromDetail: (html) => {
+    let matchedVia: ScrapeResult["matchedVia"] | undefined;
+    let p = extractJsonLdPrice(html).price; if (p != null) matchedVia = "jsonld";
+    if (p == null) { const m = extractMetaPrice(html).price; if (m != null) { p = m; matchedVia = "meta"; } }
+    if (p == null) { const r = extractRegexPrice(html).price; if (r != null) { p = r; matchedVia = "regex"; } }
+    const pack = extractPackSize(html);
+    return { price: p, packSize: pack, matchedVia };
+  }
+};
+
+const Menards: RetailerAdapter = {
+  id: "menards",
+  name: "Menards",
+  buildSearchUrl: (q) => `https://www.menards.com/main/search.html?search=${encodeURIComponent(q)}`,
+  extractFirstResultUrl: (html) => {
+    const m = html.match(/href=\"(\/[^"]*\/p-\d+\.htm)\"/i);
+    return m ? `https://www.menards.com${m[1]}` : null;
+  },
+  extractPriceFromDetail: (html) => {
+    let matchedVia: ScrapeResult["matchedVia"] | undefined;
+    let p = extractJsonLdPrice(html).price; if (p != null) matchedVia = "jsonld";
+    if (p == null) { const r = extractRegexPrice(html).price; if (r != null) { p = r; matchedVia = "regex"; } }
+    const pack = extractPackSize(html);
+    return { price: p, packSize: pack, matchedVia };
+  }
+};
+
+const ADAPTERS: RetailerAdapter[] = [HomeDepot, Lowes, Menards];
+
+async function getCached(retailerId: string, query: string, zip?: string): Promise<ScrapeResult | null> {
+  try {
+    const key = cacheKey(retailerId, query, zip);
+    const raw = await AsyncStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const stale = (Date.now() - parsed.savedAt) > TTL_HOURS * 3600 * 1000;
+    if (stale) return null;
+    return parsed.data as ScrapeResult;
+  } catch { return null; }
+}
+
+async function setCached(retailerId: string, query: string, data: ScrapeResult, zip?: string) {
+  const key = cacheKey(retailerId, query, zip);
+  await AsyncStorage.setItem(key, JSON.stringify({ savedAt: Date.now(), data }));
 }
 
 export class ScraperService {
   static async getPriceForQuery(query: string, vendorHint?: string, zip?: string): Promise<ScrapeResult | null> {
-    // Try retailer matching hint first
     const ordered = vendorHint
-      ? [...RETAILERS.filter((r) => r.name.toLowerCase().includes(vendorHint.toLowerCase())), ...RETAILERS]
-      : RETAILERS;
+      ? [...ADAPTERS.filter(a => a.name.toLowerCase().includes(vendorHint.toLowerCase())), ...ADAPTERS]
+      : ADAPTERS;
 
-    for (const r of ordered) {
-      const cached = await getCached(r.id, query, zip);
-      if (cached) return cached;
+    for (const a of ordered) {
+      const cached = await getCached(a.id, query, zip);
+      if (cached) return { ...cached, stale: false };
 
       try {
-        const url = r.searchUrl(query, zip);
-        const html = await fetchWithTimeout(url);
-        const price = parsePrice(html, r.priceRegexes);
+        const searchUrl = a.buildSearchUrl(query, zip);
+        const searchHtml = await fetchWithTimeout(searchUrl);
+        const detailUrl = a.extractFirstResultUrl(searchHtml) || searchUrl; // fallback: use search page
+        const detailHtml = detailUrl === searchUrl ? searchHtml : await fetchWithTimeout(detailUrl);
+        const { price, packSize, matchedVia } = a.extractPriceFromDetail(detailHtml);
         if (price != null && price > 0) {
-          const result: ScrapeResult = { unitPrice: price, url, vendor: r.name, confidence: 0.6, source: "scrape" };
-          await setCached(r.id, query, result, zip);
+          const unitPrice = packSize && packSize > 1 ? price / packSize : price;
+          const confidenceBase = matchedVia === "jsonld" ? 0.85 : matchedVia === "meta" ? 0.75 : 0.65;
+          const result: ScrapeResult = {
+            unitPrice,
+            url: detailUrl,
+            vendor: a.name,
+            confidence: confidenceBase,
+            source: "scrape",
+            packSize,
+            matchedVia,
+          };
+          await setCached(a.id, query, result, zip);
           return result;
         }
       } catch {
-        // Try next retailer
+        // try next adapter
       }
     }
 
     return null;
+  }
+
+  static async clearCache(): Promise<void> {
+    try {
+      const keys = await AsyncStorage.getAllKeys();
+      const toRemove = keys.filter(k => k.startsWith("scrape:"));
+      if (toRemove.length > 0) await AsyncStorage.multiRemove(toRemove);
+    } catch {}
   }
 }

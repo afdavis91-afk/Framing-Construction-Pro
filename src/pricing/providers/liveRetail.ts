@@ -30,6 +30,7 @@ export class LiveRetailProvider implements PricingProvider {
   }
   
   async getPricing(request: DualPricingRequest): Promise<PriceQuote[]> {
+
     const cacheKey = this.getCacheKey(request);
     const cached = this.cache.get(cacheKey);
     
