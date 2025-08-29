@@ -22,7 +22,7 @@ export type RootStackParamList = {
 
 export type TabParamList = {
   Projects: undefined;
-  Settings: undefined;
+  Settings: { openLocationModal?: boolean } | undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();

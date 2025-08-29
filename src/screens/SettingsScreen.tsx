@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -9,7 +9,10 @@ import {
   Alert,
   Modal,
 } from "react-native";
+
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useRoute, RouteProp } from "@react-navigation/native";
+import { TabParamList } from "../navigation/AppNavigator";
  import { Ionicons } from "@expo/vector-icons";
  import { useConstructionStore } from "../state/constructionStore";
  import { useDualPricingStore } from "../state/dualPricingStore";
@@ -18,6 +21,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 
 
 export default function SettingsScreen() {
+  const route = useRoute<RouteProp<TabParamList, "Settings">>();
   const insets = useSafeAreaInsets();
   const { constructionStandards, updateConstructionStandards } = useConstructionStore();
   const preferences = useDualPricingStore((s) => s.preferences);
@@ -52,6 +56,13 @@ export default function SettingsScreen() {
   const [confidenceThreshold, setConfidenceThreshold] = useState((preferences.confidenceThreshold * 100).toString());
   const [budgetBuffer, setBudgetBuffer] = useState(preferences.budgetBuffer.toString());
   const [showLocationModal, setShowLocationModal] = useState(false);
+  // Auto-open location modal if navigated with param
+  React.useEffect(() => {
+    try {
+      const anyParams: any = (route as any)?.params;
+      if (anyParams && anyParams.openLocationModal) setShowLocationModal(true);
+    } catch {}
+  }, []);
 
   const handleSaveSettings = () => {
     try {

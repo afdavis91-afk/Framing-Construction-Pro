@@ -56,7 +56,7 @@ export default function ProjectPricingScreen() {
           </View>
           <View className="flex-row">
             <Pressable
-              onPress={() => navigation.navigate("Settings" as never)}
+              onPress={() => navigation.navigate("MainTabs", { screen: "Settings", params: { openLocationModal: true } } as any)}
               className="px-3 py-2 rounded border border-gray-300 mr-2"
             >
               <Text className="text-xs text-gray-700">Change Location</Text>
