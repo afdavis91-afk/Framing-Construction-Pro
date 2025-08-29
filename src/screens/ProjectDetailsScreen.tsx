@@ -20,7 +20,9 @@ import { documentProcessingService } from "../services/documentProcessingService
 import { usePricingStore } from "../state/pricingStore";
 import { usePricingRunner } from "../hooks/usePricingRunner";
 import { useRefinementStore } from '../state/refinementStore';
-import RefinementModal from '../components/RefinementModal';
+import FlagCard from '../components/FlagCard';
+import LineItemAssumptionCard from '../components/LineItemAssumptionCard';
+import RefinementSummaryCard from '../components/RefinementSummaryCard';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type ProjectDetailsRouteProp = RouteProp<RootStackParamList, "ProjectDetails">;
@@ -46,8 +48,7 @@ export default function ProjectDetailsScreen() {
   const [resultTitle, setResultTitle] = useState("");
   const [resultMessage, setResultMessage] = useState("");
   const [traceDocId, setTraceDocId] = useState<string | null>(null);
-  // NEW: Refinement modal state
-  const [showRefinementModal, setShowRefinementModal] = useState(false);
+  // REMOVED: Refinement modal state - now handled in processing details
   
   const project = projects.find(p => p.id === projectId);
   
@@ -55,16 +56,12 @@ export default function ProjectDetailsScreen() {
   const { lastResultByProject } = usePricingStore();
   const { isRunning, status, error, runPricingForProject } = usePricingRunner(projectId);
   
-  // NEW: Refinement store
-  const { getPendingRefinements } = useRefinementStore();
+  // REMOVED: Refinement store - now handled in processing details
   
   const pricingResult = lastResultByProject[projectId];
   const hasTakeoffs = (project?.takeoffs?.length || 0) > 0;
   
-  // NEW: Get pending refinements count
-  const pendingRefinementsCount = project?.takeoffs?.reduce((total, takeoff) => {
-    return total + getPendingRefinements(takeoff.id).length;
-  }, 0) || 0;
+  // REMOVED: Pending refinements count - now handled in processing details
 
   React.useEffect(() => {
     if (project) {
@@ -522,42 +519,6 @@ export default function ProjectDetailsScreen() {
           )}
         </View>
 
-        {/* NEW: Refinement Section */}
-        {hasTakeoffs && (
-          <View className="p-4">
-            <View className="flex-row justify-between items-center mb-4">
-              <Text className="text-lg font-semibold text-gray-900">Refine Takeoff</Text>
-              {pendingRefinementsCount > 0 && (
-                <View className="bg-blue-100 px-2 py-1 rounded-full">
-                  <Text className="text-blue-700 text-xs font-medium">
-                    {pendingRefinementsCount} pending
-                  </Text>
-                </View>
-              )}
-            </View>
-            
-            <View className="bg-white rounded-lg border border-gray-200 overflow-hidden">
-              <Pressable
-                onPress={() => setShowRefinementModal(true)}
-                className="p-4"
-              >
-                <View className="flex-row items-center justify-between">
-                  <View className="flex-row items-center">
-                    <Ionicons name="construct-outline" size={24} color="#8B5CF6" />
-                    <View className="ml-3">
-                      <Text className="font-medium text-gray-900">Refine with Actual Lumber Specs</Text>
-                      <Text className="text-sm text-gray-500">
-                        Convert generic lines to real SKUs and re-price
-                      </Text>
-                    </View>
-                  </View>
-                  <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
-                </View>
-              </Pressable>
-            </View>
-          </View>
-        )}
-
         {/* NEW: Pricing Section */}
         <View className="p-4">
           <View className="flex-row justify-between items-center mb-4">
@@ -644,16 +605,7 @@ export default function ProjectDetailsScreen() {
         </View>
       </ScrollView>
 
-      {/* NEW: Refinement Modal */}
-      {showRefinementModal && project?.takeoffs?.[0] && (
-        <RefinementModal
-          visible={showRefinementModal}
-          onClose={() => setShowRefinementModal(false)}
-          takeoffId={project.takeoffs[0].id}
-          lineItemId="temp" // TODO: Get actual line item ID when modal is opened
-          materialName="Material" // TODO: Get actual material name
-        />
-      )}
+      {/* REMOVED: Refinement Modal - now integrated into processing details */}
 
       {/* Result Modal */}
       <Modal
@@ -675,7 +627,7 @@ export default function ProjectDetailsScreen() {
         </View>
       </Modal>
 
-      {/* Trace Details Modal */}
+      {/* Enhanced Trace Details Modal with Refinement */}
       <Modal
         visible={traceDocId !== null}
         animationType="slide"
@@ -687,27 +639,96 @@ export default function ProjectDetailsScreen() {
             <Pressable onPress={() => setTraceDocId(null)}>
               <Text className="text-blue-500 text-lg">Close</Text>
             </Pressable>
-            <Text className="text-lg font-semibold">Processing Details</Text>
+            <Text className="text-lg font-semibold">Processing Details & Refinement</Text>
             <View style={{ width: 52 }} />
           </View>
+          
           <ScrollView className="flex-1 p-4">
-            {traceEvents.length === 0 ? (
-              <View className="bg-gray-50 p-4 rounded-lg border border-gray-200 items-center">
-                <Ionicons name="information-circle-outline" size={32} color="#6B7280" />
-                <Text className="text-gray-600 mt-2">No details available yet</Text>
-              </View>
-            ) : (
-              traceEvents.map((ev, idx) => (
-                <View key={`${ev.timestamp}-${idx}`} className="mb-2 p-3 rounded-lg border border-gray-200 bg-white">
-                  <Text className="text-xs text-gray-500">{new Date(ev.timestamp).toLocaleString()}</Text>
-                  <Text className="text-gray-900 font-medium mt-1">{ev.type.replace(/_/g, " ")}</Text>
-                  {ev.stepId ? <Text className="text-gray-700">Step: {ev.stepId}</Text> : null}
-                  {typeof ev.attempt === "number" ? <Text className="text-gray-700">Attempt: {ev.attempt}</Text> : null}
-                  {typeof ev.latencyMs === "number" ? <Text className="text-gray-700">Latency: {ev.latencyMs} ms</Text> : null}
-                  {ev.error ? <Text className="text-red-700 mt-1">{ev.error}</Text> : null}
-                  {ev.message ? <Text className="text-gray-700 mt-1">{ev.message}</Text> : null}
+            {/* Processing Trace Events */}
+            <View className="mb-6">
+              <Text className="text-lg font-semibold text-gray-900 mb-3">Processing Steps</Text>
+              {traceEvents.length === 0 ? (
+                <View className="bg-gray-50 p-4 rounded-lg border border-gray-200 items-center">
+                  <Ionicons name="information-circle-outline" size={32} color="#6B7280" />
+                  <Text className="text-gray-600 mt-2">No processing details available yet</Text>
                 </View>
-              ))
+              ) : (
+                traceEvents.map((ev, idx) => (
+                  <View key={`${ev.timestamp}-${idx}`} className="mb-2 p-3 rounded-lg border border-gray-200 bg-white">
+                    <Text className="text-xs text-gray-500">{new Date(ev.timestamp).toLocaleString()}</Text>
+                    <Text className="text-gray-900 font-medium mt-1">{ev.type.replace(/_/g, " ")}</Text>
+                    {ev.stepId ? <Text className="text-gray-700">Step: {ev.stepId}</Text> : null}
+                    {typeof ev.attempt === "number" ? <Text className="text-gray-700">Attempt: {ev.attempt}</Text> : null}
+                    {typeof ev.latencyMs === "number" ? <Text className="text-gray-700">Latency: {ev.latencyMs} ms</Text> : null}
+                    {ev.error ? <Text className="text-red-700 mt-1">{ev.error}</Text> : null}
+                    {ev.message ? <Text className="text-gray-700 mt-1">{ev.message}</Text> : null}
+                  </View>
+                ))
+              )}
+            </View>
+            
+            {/* Refinement Summary */}
+            {project?.takeoffs?.[0] && (
+              <View className="mb-6">
+                <Text className="text-lg font-semibold text-gray-900 mb-3">Refinement Summary</Text>
+                <RefinementSummaryCard 
+                  takeoffId={project.takeoffs[0].id}
+                  projectId={projectId}
+                />
+              </View>
+            )}
+            
+            {/* Takeoff Flags and Assumptions */}
+            {project?.takeoffs?.[0] && (
+              <View className="mb-6">
+                <Text className="text-lg font-semibold text-gray-900 mb-3">Flags & Issues</Text>
+                {project.takeoffs[0].flags && project.takeoffs[0].flags.length > 0 ? (
+                  <View className="space-y-3">
+                    {project.takeoffs[0].flags.map((flag, idx) => (
+                      <FlagCard 
+                        key={`flag-${idx}`} 
+                        flag={flag} 
+                        projectId={projectId}
+                        takeoffId={project.takeoffs[0].id}
+                        lineItems={project.takeoffs[0].lineItems || []}
+                      />
+                    ))}
+                  </View>
+                ) : (
+                  <View className="bg-green-50 p-4 rounded-lg border border-green-200 items-center">
+                    <Ionicons name="checkmark-circle-outline" size={32} color="#10B981" />
+                    <Text className="text-green-700 mt-2 font-medium">No Issues Found</Text>
+                    <Text className="text-green-600 text-sm mt-1">All takeoff items processed successfully</Text>
+                  </View>
+                )}
+              </View>
+            )}
+            
+            {/* Line Items with Assumptions */}
+            {project?.takeoffs?.[0]?.lineItems && project.takeoffs[0].lineItems.length > 0 && (
+              <View className="mb-6">
+                <Text className="text-lg font-semibold text-gray-900 mb-3">Line Items & Assumptions</Text>
+                <View className="space-y-3">
+                  {project.takeoffs[0].lineItems
+                    .filter(item => item.assumptions && item.assumptions.length > 0)
+                    .map((item, idx) => (
+                      <LineItemAssumptionCard 
+                        key={`item-${idx}`} 
+                        item={item} 
+                        projectId={projectId}
+                        takeoffId={project.takeoffs[0].id}
+                      />
+                    ))}
+                </View>
+                
+                {project.takeoffs[0].lineItems.filter(item => item.assumptions && item.assumptions.length > 0).length === 0 && (
+                  <View className="bg-green-50 p-4 rounded-lg border border-green-200 items-center">
+                    <Ionicons name="checkmark-circle-outline" size={32} color="#10B981" />
+                    <Text className="text-green-700 mt-2 font-medium">No Assumptions</Text>
+                    <Text className="text-green-600 text-sm mt-1">All line items have complete specifications</Text>
+                  </View>
+                )}
+              </View>
             )}
           </ScrollView>
         </SafeAreaView>
