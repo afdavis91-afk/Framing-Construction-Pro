@@ -44,13 +44,17 @@ export type PricingResult = {
     p75?: number;
     selectionBasis?: "CATALOG" | "LIVE" | "BLENDED";
     specKeyStable?: string;
-    quotes?: Array<{
-      vendor: string;
-      unitPrice: number;
-      stock?: string;
-      priceAsOf: string;
-      weight: number;
-    }>;
+     quotes?: Array<{
+       vendor: string;
+       unitPrice: number;
+       stock?: string;
+       priceAsOf: string;
+       weight: number;
+       url?: string;
+       matchedVia?: "jsonld" | "meta" | "regex";
+       stale?: boolean;
+       packSize?: number;
+     }>;
   }>;
   providerMeta?: Record<string, unknown>;
   // New robust pricing metadata
@@ -163,13 +167,17 @@ export const usePricingStore = create<PricingStore>()(
                 p75: pricingResult.p75,
                 selectionBasis: pricingResult.selectionBasis,
                 specKeyStable: pricingResult.specKeyStable,
-                quotes: pricingResult.quotes.map(q => ({
-                  vendor: q.vendor,
-                  unitPrice: q.unitPrice,
-                  stock: q.stock,
-                  priceAsOf: q.priceAsOf,
-                  weight: q.parsingScore || 0.7
-                }))
+                 quotes: pricingResult.quotes.map(q => ({
+                   vendor: q.vendor,
+                   unitPrice: q.unitPrice,
+                   stock: q.stock,
+                   priceAsOf: q.priceAsOf,
+                   weight: q.parsingScore || 0.7,
+                   url: q.metadata?.scrapedUrl || q.sourceLocator,
+                   matchedVia: q.metadata?.matchedVia,
+                   stale: q.metadata?.stale,
+                   packSize: q.metadata?.packSize,
+                 }))
               });
               
               // Collect ledger entries

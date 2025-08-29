@@ -95,7 +95,13 @@ export class ProviderRunner {
             minQty: quote.metadata?.minimumOrder,
             parsingScore: quote.confidence,
             vendorReliability: quote.metadata?.reliability ?? 0.7,
-            sourceLocator: quote.supplierId,
+            metadata: {
+              scrapedUrl: quote.metadata?.scrapedUrl,
+              matchedVia: quote.metadata?.matchedVia,
+              packSize: quote.metadata?.packSize,
+              stale: quote.metadata?.stale,
+            },
+            sourceLocator: (quote.metadata?.scrapedUrl as string) || quote.supplierId,
           });
         });
       }

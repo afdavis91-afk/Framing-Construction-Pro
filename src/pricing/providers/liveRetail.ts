@@ -118,14 +118,17 @@ export class LiveRetailProvider implements PricingProvider {
       availability: this.estimateAvailability(supplier, request),
       leadTime: supplier.averageDeliveryDays,
       validUntil: new Date(Date.now() + 24 * 60 * 60 * 1000),
-      confidence: scraped ? 0.75 : this.calculateConfidence(supplier, "estimated"),
+      confidence: scraped ? scraped.confidence : this.calculateConfidence(supplier, "estimated"),
       source: scraped ? (scraped.source) : ("estimated" as PriceSource),
-      metadata: {
-        wasteFactorApplied: safeWasteFactor,
-        normalizedFrom: `${request.lineItem.qty} ${request.lineItem.uom}`,
-        assumptions: normalizedMaterial.assumptions,
-        scrapedUrl: scraped?.url,
-      }
+metadata: {
+          wasteFactorApplied: safeWasteFactor,
+          normalizedFrom: `${request.lineItem.qty} ${request.lineItem.uom}`,
+          assumptions: normalizedMaterial.assumptions,
+          scrapedUrl: scraped?.url,
+          matchedVia: scraped?.matchedVia,
+          packSize: scraped?.packSize,
+          stale: scraped?.stale,
+        }
     };
   }
   
@@ -156,14 +159,17 @@ export class LiveRetailProvider implements PricingProvider {
       availability: meetsMinimum ? "in_stock" : "special_order",
       leadTime: supplier.averageDeliveryDays,
       validUntil: new Date(Date.now() + 48 * 60 * 60 * 1000),
-      confidence: scraped ? 0.75 : this.calculateConfidence(supplier, "estimated"),
+      confidence: scraped ? scraped.confidence : this.calculateConfidence(supplier, "estimated"),
       source: scraped ? (scraped.source) : ("estimated" as PriceSource),
-      metadata: {
-        wasteFactorApplied: safeWasteFactor,
-        minimumOrderMet: meetsMinimum,
-        minimumOrder: supplier.minimumOrder,
-        scrapedUrl: scraped?.url,
-      }
+metadata: {
+          wasteFactorApplied: safeWasteFactor,
+          minimumOrderMet: meetsMinimum,
+          minimumOrder: supplier.minimumOrder,
+          scrapedUrl: scraped?.url,
+          matchedVia: scraped?.matchedVia,
+          packSize: scraped?.packSize,
+          stale: scraped?.stale,
+        }
     };
   }
   
@@ -191,12 +197,15 @@ export class LiveRetailProvider implements PricingProvider {
       availability: "special_order",
       leadTime: supplier.averageDeliveryDays + 3,
       validUntil: new Date(Date.now() + 12 * 60 * 60 * 1000),
-      confidence: scraped ? 0.7 : this.calculateConfidence(supplier, "estimated"),
+      confidence: scraped ? scraped.confidence : this.calculateConfidence(supplier, "estimated"),
       source: scraped ? (scraped.source) : ("estimated" as PriceSource),
-      metadata: {
-        shippingCost,
-        scrapedUrl: scraped?.url,
-      }
+metadata: {
+          shippingCost,
+          scrapedUrl: scraped?.url,
+          matchedVia: scraped?.matchedVia,
+          packSize: scraped?.packSize,
+          stale: scraped?.stale,
+        }
     };
   }
   
@@ -222,11 +231,14 @@ export class LiveRetailProvider implements PricingProvider {
       availability: "in_stock",
       leadTime: supplier.averageDeliveryDays,
       validUntil: new Date(Date.now() + 24 * 60 * 60 * 1000),
-      confidence: scraped ? 0.7 : this.calculateConfidence(supplier, "estimated"),
+      confidence: scraped ? scraped.confidence : this.calculateConfidence(supplier, "estimated"),
       source: scraped ? (scraped.source) : ("estimated" as PriceSource),
-      metadata: {
-        scrapedUrl: scraped?.url,
-      }
+metadata: {
+          scrapedUrl: scraped?.url,
+          matchedVia: scraped?.matchedVia,
+          packSize: scraped?.packSize,
+          stale: scraped?.stale,
+        }
     };
   }
   

@@ -138,7 +138,65 @@ const Menards: RetailerAdapter = {
   }
 };
 
-const ADAPTERS: RetailerAdapter[] = [HomeDepot, Lowes, Menards];
+const DunnLumber: RetailerAdapter = {
+  id: "dunn_lumber",
+  name: "Dunn Lumber",
+  buildSearchUrl: (q) => `https://www.dunnlumber.com/catalogsearch/result/?q=${encodeURIComponent(q)}`,
+  extractFirstResultUrl: (html) => {
+    const m = html.match(/href=\"(\/[^\"]*(?:product|catalog)[^\"]*)\"/i);
+    return m ? `https://www.dunnlumber.com${m[1]}` : null;
+  },
+  extractPriceFromDetail: (html) => {
+    let matchedVia: ScrapeResult["matchedVia"] | undefined;
+    let p = extractJsonLdPrice(html).price; if (p != null) matchedVia = "jsonld";
+    if (p == null) { const m = extractMetaPrice(html).price; if (m != null) { p = m; matchedVia = "meta"; } }
+    if (p == null) { const r = extractRegexPrice(html).price; if (r != null) { p = r; matchedVia = "regex"; } }
+    const pack = extractPackSize(html);
+    return { price: p, packSize: pack, matchedVia };
+  }
+};
+
+const ChinookLumber: RetailerAdapter = {
+  id: "chinook_lumber",
+  name: "Chinook Lumber",
+  buildSearchUrl: (q) => `https://www.chinooklumber.com/catalogsearch/result/?q=${encodeURIComponent(q)}`,
+  extractFirstResultUrl: (html) => {
+    const m = html.match(/href=\"(\/[^\"]*(?:product|catalog)[^\"]*)\"/i);
+    return m ? `https://www.chinooklumber.com${m[1]}` : null;
+  },
+  extractPriceFromDetail: (html) => {
+    let matchedVia: ScrapeResult["matchedVia"] | undefined;
+    // Prefer JSON-LD
+    let p = extractJsonLdPrice(html).price; if (p != null) matchedVia = "jsonld";
+    // Meta fallback
+    if (p == null) { const m = extractMetaPrice(html).price; if (m != null) { p = m; matchedVia = "meta"; } }
+    // Regex fallback with cents normalization support
+    if (p == null) {
+      // Try standard $xx.xx first
+      const dec = html.match(/\$\s*(\d{1,5}\.\d{2})/);
+      if (dec) {
+        const n = parseFloat(dec[1]);
+        if (Number.isFinite(n)) { p = n; matchedVia = "regex"; }
+      }
+    }
+    if (p == null) {
+      // Handle integer cents like $477 => 4.77, $1035 => 10.35
+      const cents = html.match(/\$\s*(\d{3,5})(?!\.)/);
+      if (cents) {
+        const raw = parseInt(cents[1], 10);
+        if (Number.isFinite(raw) && raw >= 100 && raw <= 100000) {
+          p = raw / 100;
+          matchedVia = "regex";
+        }
+      }
+    }
+    if (p == null) { const r = extractRegexPrice(html).price; if (r != null) { p = r; matchedVia = "regex"; } }
+    const pack = extractPackSize(html);
+    return { price: p, packSize: pack, matchedVia };
+  }
+};
+
+const ADAPTERS: RetailerAdapter[] = [HomeDepot, Lowes, Menards, DunnLumber, ChinookLumber];
 
 async function getCached(retailerId: string, query: string, zip?: string): Promise<ScrapeResult | null> {
   try {

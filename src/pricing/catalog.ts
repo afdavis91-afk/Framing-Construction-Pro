@@ -355,6 +355,24 @@ export const REGIONAL_SUPPLIERS: Record<PricingRegion, Supplier[]> = {
   ],
   "pacific": [
     {
+      id: "dunn_lumber_pac",
+      name: "Dunn Lumber",
+      type: "lumber_yard",
+      locations: [],
+      reliability: 0.93,
+      averageDeliveryDays: 2,
+      minimumOrder: 0
+    },
+    {
+      id: "chinook_lumber_pac",
+      name: "Chinook Lumber",
+      type: "lumber_yard",
+      locations: [],
+      reliability: 0.92,
+      averageDeliveryDays: 2,
+      minimumOrder: 0
+    },
+    {
       id: "home_depot_pac",
       name: "Home Depot",
       type: "big_box",
