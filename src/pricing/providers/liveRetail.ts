@@ -98,7 +98,8 @@ export class LiveRetailProvider implements PricingProvider {
   ): Promise<PriceQuote> {
     // Live scrape-backed pricing
     const query = `${request.lineItem.material.spec}`;
-    const scraped = await ScraperService.getPriceForQuery(query, supplier.name, request.location.zipCode);
+    const locKey = request.location.zipCode || `${request.location.city}_${request.location.state}`;
+    const scraped = await ScraperService.getPriceForQuery(query, supplier.name, locKey);
     const unitPrice = scraped?.unitPrice ?? this.estimateBasePrice(request.lineItem.material.spec, normalizedMaterial);
     const safeQuantity = Number.isFinite(normalizedMaterial.normalizedQuantity) && normalizedMaterial.normalizedQuantity > 0 
       ? normalizedMaterial.normalizedQuantity : 0;
@@ -134,7 +135,8 @@ export class LiveRetailProvider implements PricingProvider {
     normalizedMaterial: any
   ): Promise<PriceQuote> {
     const query = `${request.lineItem.material.spec}`;
-    const scraped = await ScraperService.getPriceForQuery(query, supplier.name, request.location.zipCode);
+    const locKey = request.location.zipCode || `${request.location.city}_${request.location.state}`;
+    const scraped = await ScraperService.getPriceForQuery(query, supplier.name, locKey);
     const unitPrice = scraped?.unitPrice ?? this.estimateBasePrice(request.lineItem.material.spec, normalizedMaterial) * 0.9;
     const safeQuantity = Number.isFinite(normalizedMaterial.normalizedQuantity) && normalizedMaterial.normalizedQuantity > 0 
       ? normalizedMaterial.normalizedQuantity : 0;
@@ -171,7 +173,8 @@ export class LiveRetailProvider implements PricingProvider {
     normalizedMaterial: any
   ): Promise<PriceQuote> {
     const query = `${request.lineItem.material.spec}`;
-    const scraped = await ScraperService.getPriceForQuery(query, supplier.name, request.location.zipCode);
+    const locKey = request.location.zipCode || `${request.location.city}_${request.location.state}`;
+    const scraped = await ScraperService.getPriceForQuery(query, supplier.name, locKey);
     const unitPrice = scraped?.unitPrice ?? this.estimateBasePrice(request.lineItem.material.spec, normalizedMaterial) * 0.95;
     const materialCost = unitPrice * normalizedMaterial.normalizedQuantity;
     const shippingCost = this.estimateShippingCost(normalizedMaterial.normalizedQuantity, request.location);
@@ -203,7 +206,8 @@ export class LiveRetailProvider implements PricingProvider {
     normalizedMaterial: any
   ): Promise<PriceQuote> {
     const query = `${request.lineItem.material.spec}`;
-    const scraped = await ScraperService.getPriceForQuery(query, supplier.name, request.location.zipCode);
+    const locKey = request.location.zipCode || `${request.location.city}_${request.location.state}`;
+    const scraped = await ScraperService.getPriceForQuery(query, supplier.name, locKey);
     const unitPrice = scraped?.unitPrice ?? this.estimateBasePrice(request.lineItem.material.spec, normalizedMaterial);
     const totalPrice = unitPrice * normalizedMaterial.normalizedQuantity * (1 + request.wasteFactorPct / 100);
 

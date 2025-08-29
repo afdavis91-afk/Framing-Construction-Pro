@@ -52,9 +52,15 @@ export default function ProjectPricingScreen() {
         <View className="flex-row justify-between items-center">
           <View>
             <Text className="text-lg font-semibold text-gray-900 mb-1">Project Pricing</Text>
-            <Text className="text-sm text-gray-500">{result.lines.length} items priced</Text>
+            <Text className="text-sm text-gray-500">{result.lines.length} items priced • {project ? `${project.address || ''}` : ''}</Text>
           </View>
           <View className="flex-row">
+            <Pressable
+              onPress={() => navigation.navigate("Settings" as never)}
+              className="px-3 py-2 rounded border border-gray-300 mr-2"
+            >
+              <Text className="text-xs text-gray-700">Change Location</Text>
+            </Pressable>
             <Pressable
               onPress={async () => { await ScraperService.clearCache(); if (takeoff) { await runPricing(projectId, takeoff.lineItems); } }}
               className="px-3 py-2 rounded border border-gray-300 mr-2"

@@ -53,7 +53,27 @@ export class ProviderRunner {
 
     try {
       const lineItem = this.specKeyToLineItem(request.specKey, request.qty);
-      const preferences = pricingOrchestrator.getDefaultPreferences();
+      // Pull live pricing preferences (including location) from settings store
+      let preferences = pricingOrchestrator.getDefaultPreferences();
+      try {
+        const { useDualPricingStore } = require("../state/dualPricingStore");
+        const storePrefs = useDualPricingStore.getState().preferences;
+        if (storePrefs && storePrefs.defaultLocation) {
+          // Ensure region and costIndex are present
+          const { getRegionFromState, getCostIndex } = require("../pricing/catalog");
+          const city = storePrefs.defaultLocation.city;
+          const state = storePrefs.defaultLocation.state;
+          const region = storePrefs.defaultLocation.region || getRegionFromState(state);
+          const costIndex = typeof storePrefs.defaultLocation.costIndex === "number" && storePrefs.defaultLocation.costIndex > 0
+            ? storePrefs.defaultLocation.costIndex
+            : getCostIndex(city, state);
+          preferences = {
+            ...storePrefs,
+            defaultLocation: { city, state, costIndex, region }
+          };
+        }
+      } catch {}
+
       const comparison = await pricingOrchestrator.getDualPricing(lineItem, preferences);
 
       const liveQuotes: PriceQuote[] = [];
