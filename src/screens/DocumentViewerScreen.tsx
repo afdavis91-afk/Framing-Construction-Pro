@@ -425,6 +425,7 @@ export default function DocumentViewerScreen() {
               try {
                 const testManifest = await PDFImageService.createTestImage(document.id);
                 setImageManifest(testManifest);
+                console.log('[DEBUG] Test manifest created:', testManifest);
                 alert('Test image created! You should now see a simple colored rectangle.');
               } catch (error) {
                 console.error('[DEBUG] Test image creation failed:', error);
@@ -432,6 +433,19 @@ export default function DocumentViewerScreen() {
               }
             }} className="bg-yellow-500 px-4 py-2 rounded-lg mt-2">
               <Text className="text-white font-medium">Create Test Image</Text>
+            </Pressable>
+            <Pressable onPress={async () => {
+              try {
+                // Force clear cache and retry conversion
+                await PDFImageService.clearCache(document.id);
+                console.log('[DEBUG] Cache cleared, retrying conversion...');
+                await loadImageManifest();
+              } catch (error) {
+                console.error('[DEBUG] Force retry failed:', error);
+                alert('Force retry failed - check console');
+              }
+            }} className="bg-red-500 px-4 py-2 rounded-lg mt-2">
+              <Text className="text-white font-medium">Clear Cache & Retry</Text>
             </Pressable>
           </View>
         )}

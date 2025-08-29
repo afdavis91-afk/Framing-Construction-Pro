@@ -155,7 +155,7 @@ export default function LineItemRefinementModal({
     
     const parts: string[] = [];
     if (refinement.species) parts.push(refinement.species);
-    if (refinement.nominal || refinement.actual) parts.push(refinement.nominal || refinement.actual);
+    if (refinement.nominal || refinement.actual) parts.push(refinement.nominal || refinement.actual || "");
     if (refinement.grade) parts.push(refinement.grade);
     if (refinement.lengthFt) parts.push(`${refinement.lengthFt}ft`);
     if (refinement.treatment && refinement.treatment !== 'None') parts.push(refinement.treatment);

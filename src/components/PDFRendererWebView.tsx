@@ -78,13 +78,20 @@ export default function PDFRendererWebView({
     async function startRender(){
       try{
         var cfg = window.__PDF_CONFIG__||{};
+        postMessageRN({type:'debug', message: 'Starting PDF render with config: ' + JSON.stringify(cfg)});
+        
         var ab = await loadArrayBufferFromFile(cfg.filePath);
+        postMessageRN({type:'debug', message: 'Loaded PDF file, size: ' + ab.byteLength + ' bytes'});
+        
         var uint8 = new Uint8Array(ab);
         var loadingTask = pdfjsLib.getDocument({ data: uint8 });
         var pdf = await loadingTask.promise;
         var total = Math.min(pdf.numPages, cfg.maxPages||50);
         postMessageRN({type:'meta', totalPages: total});
+        postMessageRN({type:'debug', message: 'PDF loaded successfully, pages: ' + total});
+        
         for (var pageNum=1; pageNum<=total; pageNum++){
+          postMessageRN({type:'debug', message: 'Rendering page ' + pageNum});
           var page = await pdf.getPage(pageNum);
           var vp1 = page.getViewport({ scale: 1.0 });
           var scale = (cfg.fullWidth||800) / vp1.width;
@@ -93,9 +100,14 @@ export default function PDFRendererWebView({
           var ctx = canvas.getContext('2d');
           canvas.width = Math.floor(viewport.width);
           canvas.height = Math.floor(viewport.height);
+          
+          postMessageRN({type:'debug', message: 'Canvas size: ' + canvas.width + 'x' + canvas.height});
+          
           await page.render({ canvasContext: ctx, viewport }).promise;
           var dataUrl = canvas.toDataURL('image/jpeg', cfg.quality||0.8);
           var base64img = dataUrl.split(',')[1]||'';
+          
+          postMessageRN({type:'debug', message: 'Page ' + pageNum + ' rendered, base64 length: ' + base64img.length});
           postMessageRN({ type:'page', pageNumber: pageNum, width: canvas.width, height: canvas.height, base64: base64img });
           canvas.width=0; canvas.height=0; canvas=null; ctx=null;
           await new Promise(r=>setTimeout(r,0));
@@ -117,6 +129,7 @@ export default function PDFRendererWebView({
       else if (data.type === 'page') onPage?.({ pageNumber: data.pageNumber, width: data.width, height: data.height, base64: data.base64 });
       else if (data.type === 'done') onDone?.();
       else if (data.type === 'error') onError?.(String(data.message||'Render error'));
+      else if (data.type === 'debug') console.log('[PDFRenderer]', data.message);
     } catch {
       // ignore non-JSON
     }

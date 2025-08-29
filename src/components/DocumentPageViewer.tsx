@@ -57,6 +57,20 @@ export default function DocumentPageViewer({
       height: page.height,
       fileSize: page.fileSize
     });
+    
+    // Additional debug: check if file exists
+    import('expo-file-system').then(FileSystem => {
+      const cleanPath = page.fullImagePath.replace('file://', '');
+      FileSystem.getInfoAsync(cleanPath).then(info => {
+        console.log('[DocumentPageViewer] File exists check:', {
+          path: cleanPath,
+          exists: info.exists,
+          size: info.exists && !info.isDirectory ? (info as any).size : 0
+        });
+      }).catch(err => {
+        console.log('[DocumentPageViewer] File check error:', err);
+      });
+    });
   }, [page]);
 
   const updateZoom = useCallback(
