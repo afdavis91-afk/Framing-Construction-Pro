@@ -38,6 +38,7 @@ export default function DocumentPageViewer({
   const savedTranslateX = useSharedValue(0);
   const savedTranslateY = useSharedValue(0);
   const [imageError, setImageError] = useState(false);
+  const [imageLoading, setImageLoading] = useState(true);
 
   const initialScale = Math.min(
     containerWidth / page.width,
@@ -45,6 +46,18 @@ export default function DocumentPageViewer({
   );
 
   const [currentZoom, setCurrentZoom] = useState(initialScale);
+
+  // Debug logging
+  useEffect(() => {
+    console.log('[DocumentPageViewer] Page info:', {
+      pageNumber: page.pageNumber,
+      fullImagePath: page.fullImagePath,
+      thumbnailPath: page.thumbnailPath,
+      width: page.width,
+      height: page.height,
+      fileSize: page.fileSize
+    });
+  }, [page]);
 
   const updateZoom = useCallback(
     (newZoom: number) => {
@@ -161,8 +174,38 @@ export default function DocumentPageViewer({
             contentFit="contain"
             transition={200}
             placeholder={{ blurhash: "L6PZfSi_.AyE_3t7t7R**0o#DgR4" }}
-            onError={() => setImageError(true)}
+            onLoadStart={() => {
+              console.log('[DocumentPageViewer] Image loading started for:', page.fullImagePath);
+              setImageLoading(true);
+              setImageError(false);
+            }}
+            onLoad={() => {
+              console.log('[DocumentPageViewer] Image loaded successfully for:', page.fullImagePath);
+              setImageLoading(false);
+              setImageError(false);
+            }}
+            onError={(error) => {
+              console.error('[DocumentPageViewer] Image failed to load:', page.fullImagePath, error);
+              setImageError(true);
+              setImageLoading(false);
+            }}
           />
+
+          {imageLoading && (
+            <View
+              style={{
+                position: "absolute",
+                width: page.width * initialScale,
+                height: page.height * initialScale,
+                backgroundColor: "rgba(0, 0, 0, 0.5)",
+                justifyContent: "center",
+                alignItems: "center",
+                zIndex: 1,
+              }}
+            >
+              <Text style={{ color: 'white', fontSize: 16 }}>Loading image...</Text>
+            </View>
+          )}
 
           {imageError && (
             <View
@@ -170,13 +213,22 @@ export default function DocumentPageViewer({
                 position: "absolute",
                 width: page.width * initialScale,
                 height: page.height * initialScale,
-                backgroundColor: "rgba(255, 255, 255, 0.8)",
+                backgroundColor: "rgba(255, 255, 255, 0.9)",
                 justifyContent: "center",
                 alignItems: "center",
                 zIndex: 1,
+                padding: 20,
               }}
             >
-              <Text>Failed to load image</Text>
+              <Text style={{ color: 'red', fontSize: 16, textAlign: 'center', marginBottom: 10 }}>
+                Failed to load image
+              </Text>
+              <Text style={{ color: 'gray', fontSize: 12, textAlign: 'center' }}>
+                Path: {page.fullImagePath}
+              </Text>
+              <Text style={{ color: 'gray', fontSize: 12, textAlign: 'center' }}>
+                File size: {page.fileSize} bytes
+              </Text>
             </View>
           )}
 

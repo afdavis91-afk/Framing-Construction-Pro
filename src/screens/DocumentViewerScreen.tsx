@@ -181,7 +181,15 @@ export default function DocumentViewerScreen() {
       const infoRes = await FileSystem.getInfoAsync(fullImagePath) as any;
       const fileSize = (infoRes?.exists && !infoRes?.isDirectory) ? (infoRes.size || 0) : 0;
       
-      pagesBuffer.current.push({ pageNumber, width, height, thumbnailPath: thumbPath, fullImagePath, aspectRatio: width / height, fileSize });
+      pagesBuffer.current.push({ 
+        pageNumber, 
+        width, 
+        height, 
+        thumbnailPath: `file://${thumbPath}`, 
+        fullImagePath: `file://${fullImagePath}`, 
+        aspectRatio: width / height, 
+        fileSize 
+      });
       setProgress((prev: { current: number; total: number }) => ({ current: pageNumber, total: prev.total }));
     } catch (error) {
       // Continue with other pages even if one fails
@@ -400,6 +408,30 @@ export default function DocumentViewerScreen() {
             <Text className="text-gray-500 text-center text-sm">This document is ready for takeoff generation and image viewing</Text>
             <Pressable onPress={loadImageManifest} className="bg-green-500 px-4 py-2 rounded-lg mt-3">
               <Text className="text-white font-medium">Load Images</Text>
+            </Pressable>
+            <Pressable onPress={async () => {
+              try {
+                const debugInfo = await PDFImageService.debugCache(document.id);
+                console.log('[DEBUG] Cache state:', debugInfo);
+                alert(`Cache Debug Info:\nCache Dir: ${debugInfo.cacheDir}\nManifest: ${debugInfo.manifestExists ? 'Yes' : 'No'}\nFiles: ${debugInfo.files.length}\n\nCheck console for details.`);
+              } catch (error) {
+                console.error('[DEBUG] Debug failed:', error);
+                alert('Debug failed - check console');
+              }
+            }} className="bg-gray-500 px-4 py-2 rounded-lg mt-2">
+              <Text className="text-white font-medium">Debug Cache</Text>
+            </Pressable>
+            <Pressable onPress={async () => {
+              try {
+                const testManifest = await PDFImageService.createTestImage(document.id);
+                setImageManifest(testManifest);
+                alert('Test image created! You should now see a simple colored rectangle.');
+              } catch (error) {
+                console.error('[DEBUG] Test image creation failed:', error);
+                alert('Failed to create test image - check console');
+              }
+            }} className="bg-yellow-500 px-4 py-2 rounded-lg mt-2">
+              <Text className="text-white font-medium">Create Test Image</Text>
             </Pressable>
           </View>
         )}

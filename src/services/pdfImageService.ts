@@ -57,7 +57,16 @@ export class PDFImageService {
         await this.clearCache(documentId);
         return null;
       }
-      return manifest;
+      
+      // Fix any path issues in the manifest
+      const fixedManifest = await this.fixManifestPaths(manifest);
+      
+      // Update the manifest with fixed paths if needed
+      if (JSON.stringify(fixedManifest) !== JSON.stringify(manifest)) {
+        await this.writeManifest(fixedManifest);
+      }
+      
+      return fixedManifest;
     } catch {
       return null;
     }
@@ -155,8 +164,8 @@ export class PDFImageService {
         pageNumber: pageNum,
         width: opts.fullImageWidth,
         height: Math.floor(opts.fullImageWidth * 1.414),
-        thumbnailPath: thumbPath,
-        fullImagePath: fullPath,
+        thumbnailPath: `file://${thumbPath}`,
+        fullImagePath: `file://${fullPath}`,
         aspectRatio: opts.fullImageWidth / Math.floor(opts.fullImageWidth * 1.414),
         fileSize: (infoRes?.exists && !infoRes?.isDirectory) ? (infoRes.size || 0) : 0,
       });
@@ -196,6 +205,113 @@ export class PDFImageService {
     } catch {
       return true;
     }
+  }
+
+  // Fix existing manifests that might have relative paths instead of full file URIs
+  static async fixManifestPaths(manifest: PDFImageManifest): Promise<PDFImageManifest> {
+    const fixedPages = manifest.pages.map(page => ({
+      ...page,
+      thumbnailPath: page.thumbnailPath.startsWith('file://') ? page.thumbnailPath : `file://${page.thumbnailPath}`,
+      fullImagePath: page.fullImagePath.startsWith('file://') ? page.fullImagePath : `file://${page.fullImagePath}`,
+    }));
+
+    return {
+      ...manifest,
+      pages: fixedPages,
+    };
+  }
+
+  // Debug method to check cache state and file existence
+  static async debugCache(documentId: string): Promise<{
+    cacheDir: string;
+    manifestExists: boolean;
+    manifest: PDFImageManifest | null;
+    files: { path: string; exists: boolean; size: number }[];
+  }> {
+    try {
+      const cacheDir = await this.getCacheDirectory(documentId);
+      const manifestPath = `${cacheDir}/manifest.json`;
+      const manifestInfo = await FileSystem.getInfoAsync(manifestPath);
+      
+      let manifest: PDFImageManifest | null = null;
+      if (manifestInfo.exists) {
+        const data = await FileSystem.readAsStringAsync(manifestPath);
+        manifest = JSON.parse(data) as PDFImageManifest;
+      }
+      
+      const files: { path: string; exists: boolean; size: number }[] = [];
+      if (manifest) {
+        for (const page of manifest.pages) {
+          // Check full image
+          const fullInfo = await FileSystem.getInfoAsync(page.fullImagePath.replace('file://', ''));
+          files.push({
+            path: page.fullImagePath,
+            exists: fullInfo.exists,
+            size: fullInfo.exists && !fullInfo.isDirectory ? (fullInfo as any).size || 0 : 0
+          });
+          
+          // Check thumbnail
+          const thumbInfo = await FileSystem.getInfoAsync(page.thumbnailPath.replace('file://', ''));
+          files.push({
+            path: page.thumbnailPath,
+            exists: thumbInfo.exists,
+            size: thumbInfo.exists && !thumbInfo.isDirectory ? (thumbInfo as any).size || 0 : 0
+          });
+        }
+      }
+      
+      return {
+        cacheDir,
+        manifestExists: manifestInfo.exists,
+        manifest,
+        files
+      };
+    } catch (error) {
+      return {
+        cacheDir: '',
+        manifestExists: false,
+        manifest: null,
+        files: []
+      };
+    }
+  }
+
+  // Create a simple test image for debugging
+  static async createTestImage(documentId: string): Promise<PDFImageManifest> {
+    const cacheDir = await this.ensureCacheDirectories(documentId);
+    
+    // Create a simple colored rectangle as a test image
+    const testImageData = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChAI9jU77zgAAAABJRU5ErkJggg==";
+    
+    const fullImagePath = `${cacheDir}/pages/page_1.jpeg`;
+    const thumbPath = `${cacheDir}/thumbnails/page_1.jpeg`;
+    
+    // Write the test image
+    await FileSystem.writeAsStringAsync(fullImagePath, testImageData, { encoding: FileSystem.EncodingType.Base64 });
+    await FileSystem.writeAsStringAsync(thumbPath, testImageData, { encoding: FileSystem.EncodingType.Base64 });
+    
+    const pages: PDFPageInfo[] = [{
+      pageNumber: 1,
+      width: 800,
+      height: 1131,
+      thumbnailPath: `file://${thumbPath}`,
+      fullImagePath: `file://${fullImagePath}`,
+      aspectRatio: 800 / 1131,
+      fileSize: testImageData.length * 3 / 4, // Approximate size
+    }];
+    
+    const manifest: PDFImageManifest = {
+      documentId,
+      totalPages: 1,
+      createdAt: new Date(),
+      pdfSize: 0,
+      pages,
+      cacheDirectory: cacheDir,
+      version: this.CACHE_VERSION,
+    };
+    
+    await this.writeManifest(manifest);
+    return manifest;
   }
 
   // Private helper
