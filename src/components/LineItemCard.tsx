@@ -5,19 +5,27 @@ import { TakeoffLineItem, ProjectDocument } from "../types/construction";
 import { enableAuditTrail } from "../pipeline/featureFlags";
 import { MaterialSpecNormalizer } from "../pricing/MaterialSpecNormalizer";
 import { humanizeMaterialName, getShortMaterialName } from "../utils/materialNameUtils";
+import { useRefinementStore } from "../state/refinementStore";
+import LineItemRefinementModal from "./LineItemRefinementModal";
 
 export default function LineItemCard({
   item,
   documentsById,
   onOpenEvidence,
   onAuditPress,
+  takeoffId,
 }: {
   item: TakeoffLineItem;
   documentsById: Record<string, ProjectDocument>;
   onOpenEvidence?: (docId: string, page?: number) => void;
   onAuditPress?: (item: TakeoffLineItem) => void;
+  takeoffId: string;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [showRefinementModal, setShowRefinementModal] = useState(false);
+  
+  const { refinementStatus } = useRefinementStore();
+  const itemRefinementStatus = refinementStatus[item.itemId];
 
   const isSheathing = item.context.scope.toLowerCase().includes("sheathing") || /osb|plywood|sheathing/i.test(item.material.spec);
 
@@ -39,6 +47,11 @@ export default function LineItemCard({
   const confidenceBadgeBg = item.confidence >= 0.8 ? "bg-green-100" : item.confidence >= 0.6 ? "bg-yellow-100" : "bg-red-100";
   const confidenceBadgeText = item.confidence >= 0.8 ? "text-green-700" : item.confidence >= 0.6 ? "text-yellow-700" : "text-red-700";
 
+  const handleRefinementQueued = (takeoffId: string, change: any) => {
+    // The refinement will be handled by the modal
+    setShowRefinementModal(false);
+  };
+
   return (
     <View className="bg-white p-4 rounded-lg border border-gray-200 mb-3">
       <Pressable
@@ -53,6 +66,11 @@ export default function LineItemCard({
               {item.assumptions.length > 0 && (
                 <View className="px-2 py-0.5 rounded-full border border-yellow-200" style={{ backgroundColor: "#FEF3C7" }}>
                   <Text className="text-xxs" style={{ color: "#92400E" }}>Assumed</Text>
+                </View>
+              )}
+              {itemRefinementStatus?.isRefined && (
+                <View className="px-2 py-0.5 rounded-full border border-green-200" style={{ backgroundColor: "#D1FAE5" }}>
+                  <Text className="text-xxs" style={{ color: "#065F46" }}>Refined</Text>
                 </View>
               )}
             </View>
@@ -180,6 +198,19 @@ export default function LineItemCard({
         <View>
           <View className="h-px bg-gray-200 my-3" />
 
+          {/* Refine Button */}
+          <View className="mb-3">
+            <Pressable
+              onPress={() => setShowRefinementModal(true)}
+              className="bg-blue-500 px-4 py-2 rounded-lg flex-row items-center justify-center"
+            >
+              <Ionicons name="construct" size={16} color="white" />
+              <Text className="text-white font-medium ml-2">
+                {itemRefinementStatus?.isRefined ? 'Edit Refinement' : 'Refine Specs'}
+              </Text>
+            </Pressable>
+          </View>
+
           {/* Assumptions */}
           <Text className="text-sm font-semibold text-gray-900 mb-2">Assumptions</Text>
           {item.assumptions.length === 0 ? (
@@ -223,26 +254,26 @@ export default function LineItemCard({
               })
             ) : (
               <Text className="text-sm text-gray-500">No evidence references</Text>
-                          )}
+            )}
+          </View>
+
+          {/* Vision Analysis Evidence */}
+          {item.evidenceRefs.filter(ref => ref.description.includes("Vision analysis")).map((ref, idx) => (
+            <View key={`vision-${idx}`} className="mb-2 bg-blue-50 p-2 rounded">
+              <Text className="text-xs font-medium text-blue-700 mb-1">Vision Analysis</Text>
+              <Text className="text-xs text-blue-600">{ref.description}</Text>
+              {onOpenEvidence && (
+                <Pressable
+                  onPress={() => onOpenEvidence(ref.documentId, ref.pageNumber)}
+                  className="mt-1 self-start"
+                >
+                  <Text className="text-xs text-blue-600 underline">View Source</Text>
+                </Pressable>
+              )}
             </View>
+          ))}
 
-            {/* Vision Analysis Evidence */}
-            {item.evidenceRefs.filter(ref => ref.description.includes("Vision analysis")).map((ref, idx) => (
-              <View key={`vision-${idx}`} className="mb-2 bg-blue-50 p-2 rounded">
-                <Text className="text-xs font-medium text-blue-700 mb-1">Vision Analysis</Text>
-                <Text className="text-xs text-blue-600">{ref.description}</Text>
-                {onOpenEvidence && (
-                  <Pressable
-                    onPress={() => onOpenEvidence(ref.documentId, ref.pageNumber)}
-                    className="mt-1 self-start"
-                  >
-                    <Text className="text-xs text-blue-600 underline">View Source</Text>
-                  </Pressable>
-                )}
-              </View>
-            ))}
-
-            {/* Material Spec Normalization Details */}
+          {/* Material Spec Normalization Details */}
           {normalizedSpec && (
             <View className="mb-3">
               <Text className="text-sm font-semibold text-gray-900 mb-2">Material Spec Normalization</Text>
@@ -407,6 +438,15 @@ export default function LineItemCard({
           </View>
         </View>
       )}
+
+      {/* Refinement Modal */}
+      <LineItemRefinementModal
+        visible={showRefinementModal}
+        onClose={() => setShowRefinementModal(false)}
+        lineItem={item}
+        takeoffId={takeoffId}
+        onRefinementQueued={handleRefinementQueued}
+      />
     </View>
   );
 }

@@ -8,6 +8,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useRefinementStore } from '../state/refinementStore';
 import { RefinementService } from '../services/refinementService';
+import { useConstructionStore } from '../state/constructionStore';
 
 interface RefinementSummaryCardProps {
   takeoffId: string;
@@ -17,12 +18,16 @@ interface RefinementSummaryCardProps {
 export default function RefinementSummaryCard({ takeoffId, projectId }: RefinementSummaryCardProps) {
   const [isApplying, setIsApplying] = useState(false);
   
+  const { projects } = useConstructionStore();
+  const project = projects.find(p => p.id === projectId);
+  const takeoff = project?.takeoffs.find(t => t.id === takeoffId);
+  const lineItems = takeoff?.lineItems || [];
+  
   const { 
-    pendingRefinements, 
-    appliedRefinements, 
-    clearPendingRefinements,
+    clearRefinements,
     getPendingRefinements,
-    getAppliedRefinements
+    getAppliedRefinements,
+    refinementStatus
   } = useRefinementStore();
   
   const pendingChanges = getPendingRefinements(takeoffId);
@@ -31,21 +36,31 @@ export default function RefinementSummaryCard({ takeoffId, projectId }: Refineme
   const hasAppliedChanges = appliedChanges.length > 0;
   
   const handleApplyAllRefinements = async () => {
-    if (!hasPendingChanges) return;
+    if (!hasPendingChanges || !takeoff) return;
     
     setIsApplying(true);
     try {
-      // TODO: Get line items from the takeoff
-      // For now, we'll just clear the pending refinements
-      clearPendingRefinements(takeoffId);
-      
-      // TODO: Apply refinements and re-price
-      // const result = await RefinementService.applyRefinements(
-      //   projectId,
-      //   takeoffId,
-      //   lineItems,
-      //   pendingChanges
-      // );
+      // Get all pending refinements
+      const pendingRefinementChanges = pendingChanges.flatMap(itemId => {
+        const status = refinementStatus[itemId];
+        return status?.changes || [];
+      });
+
+      // Apply refinements using the service
+      const result = await RefinementService.applyRefinements(
+        projectId,
+        takeoffId,
+        lineItems,
+        pendingRefinementChanges
+      );
+
+      if (result.success) {
+        // Clear pending refinements after successful application
+        clearRefinements(takeoffId);
+      } else {
+        console.error('Failed to apply refinements:', result.errors);
+        // TODO: Show error message to user
+      }
       
     } catch (error) {
       console.error('Failed to apply refinements:', error);
@@ -56,7 +71,7 @@ export default function RefinementSummaryCard({ takeoffId, projectId }: Refineme
   };
   
   const handleClearAllRefinements = () => {
-    clearPendingRefinements(takeoffId);
+    clearRefinements(takeoffId);
   };
   
   if (!hasPendingChanges && !hasAppliedChanges) {
@@ -105,26 +120,32 @@ export default function RefinementSummaryCard({ takeoffId, projectId }: Refineme
             Pending Refinements
           </Text>
           <View className="space-y-2">
-            {pendingChanges.slice(0, 3).map((change, idx) => (
-              <View key={idx} className="bg-blue-50 p-3 rounded border border-blue-200">
-                <View className="flex-row items-center justify-between">
-                  <View className="flex-1">
-                    <Text className="text-blue-900 font-medium">
-                      {change.field.replace(/([A-Z])/g, ' $1').trim()}
-                    </Text>
-                    <Text className="text-blue-700 text-sm">
-                      {change.oldValue ? `${change.oldValue} → ` : ''}{change.newValue}
-                    </Text>
-                    {change.rationale && (
-                      <Text className="text-blue-600 text-xs mt-1">
-                        {change.rationale}
+            {pendingChanges.slice(0, 3).map((itemId, idx) => {
+              const status = refinementStatus[itemId];
+              const latestChange = status?.changes[status.changes.length - 1];
+              if (!latestChange) return null;
+              
+              return (
+                <View key={idx} className="bg-blue-50 p-3 rounded border border-blue-200">
+                  <View className="flex-row items-center justify-between">
+                    <View className="flex-1">
+                      <Text className="text-blue-900 font-medium">
+                        {latestChange.field.replace(/([A-Z])/g, ' $1').trim()}
                       </Text>
-                    )}
+                      <Text className="text-blue-700 text-sm">
+                        {latestChange.oldValue ? `${latestChange.oldValue} → ` : ''}{latestChange.newValue}
+                      </Text>
+                      {latestChange.rationale && (
+                        <Text className="text-blue-600 text-xs mt-1">
+                          {latestChange.rationale}
+                        </Text>
+                      )}
+                    </View>
+                    <Ionicons name="time-outline" size={16} color="#3B82F6" />
                   </View>
-                  <Ionicons name="time-outline" size={16} color="#3B82F6" />
                 </View>
-              </View>
-            ))}
+              );
+            })}
             
             {pendingChanges.length > 3 && (
               <Text className="text-sm text-gray-500 text-center">

@@ -17,6 +17,7 @@ import { getAuditBundle, AuditBundle } from "../pipeline/audit/provider";
 import AuditDrawer from "../components/AuditDrawer";
 import { OrganizedFlagsAndIssues } from "../components/OrganizedFlagsAndIssues";
 import { humanizeMaterialName } from "../utils/materialNameUtils";
+import RefinementSummaryCard from "../components/RefinementSummaryCard";
 
 type TakeoffResultsRouteProp = RouteProp<RootStackParamList, "TakeoffResults">;
 
@@ -368,41 +369,7 @@ export default function TakeoffResultsScreen() {
               </Pressable>
            </View>
          </View>
-         {decisions.length > 0 && (
-           <View className="mt-3 p-3 rounded-lg border" style={{ backgroundColor: "#ECFDF5", borderColor: "#A7F3D0" }}>
-             <View className="flex-row items-center justify-between">
-               <View className="flex-row items-center">
-                 <Ionicons name="checkmark-circle" size={18} color="#059669" />
-                 <Text className="ml-2 text-green-800 font-medium">AI decisions applied</Text>
-               </View>
-               <Text className="text-green-700 text-xs">{decisions.length} changes</Text>
-             </View>
-           </View>
-         )}
        </View>
-
-
-
-      {/* NEW: Pricing Callout (replaces old pricing section) */}
-      <View className="p-4">
-        <View className="bg-blue-50 p-4 rounded-lg border border-blue-200">
-          <View className="flex-row items-center mb-2">
-            <Ionicons name="information-circle" size={20} color="#3B82F6" />
-            <Text className="text-blue-800 font-medium ml-2">
-              Pricing Analysis Moved
-            </Text>
-          </View>
-          <Text className="text-blue-700 text-sm mb-3">
-            Pricing analysis is now available in Project Details for better organization and project-level insights.
-          </Text>
-          <Pressable
-            onPress={() => navigation.navigate("ProjectDetails", { projectId })}
-            className="bg-blue-500 px-4 py-2 rounded-lg self-start"
-          >
-            <Text className="text-white font-medium">View in Project Details</Text>
-          </Pressable>
-        </View>
-      </View>
 
       {/* Material Spec Normalization Summary */}
       <View className="px-4 mb-4">
@@ -515,6 +482,14 @@ export default function TakeoffResultsScreen() {
             Expand any line item to see detailed normalization information and pricing impact.
           </Text>
         </View>
+      </View>
+
+      {/* Refinement Summary */}
+      <View className="px-4 mb-4">
+        <RefinementSummaryCard 
+          takeoffId={takeoffId} 
+          projectId={projectId} 
+        />
       </View>
 
       {/* Search and Filters */}
@@ -933,6 +908,7 @@ export default function TakeoffResultsScreen() {
                 await Sharing.shareAsync(doc.uri);
               }}
               onAuditPress={handleAuditPress}
+              takeoffId={takeoffId}
             />
           </View>
         )}

@@ -62,7 +62,7 @@ export default function LineItemRefinementModal({
     if (species && species !== lineItem.material.species) {
       changes.push({
         materialLineId: lineItem.itemId,
-        field: 'species',
+        field: 'material.species',
         oldValue: lineItem.material.species,
         newValue: species,
         rationale: rationale || 'Species specification added',
@@ -73,7 +73,7 @@ export default function LineItemRefinementModal({
     if (grade && grade !== lineItem.material.grade) {
       changes.push({
         materialLineId: lineItem.itemId,
-        field: 'grade',
+        field: 'material.grade',
         oldValue: lineItem.material.grade,
         newValue: grade,
         rationale: rationale || 'Grade specification added',
@@ -84,7 +84,7 @@ export default function LineItemRefinementModal({
     if (nominal && nominal !== lineItem.material.size) {
       changes.push({
         materialLineId: lineItem.itemId,
-        field: 'nominal',
+        field: 'material.size',
         oldValue: lineItem.material.size,
         newValue: nominal,
         rationale: rationale || 'Nominal size specification added',
@@ -95,7 +95,7 @@ export default function LineItemRefinementModal({
     if (actual && actual !== lineItem.material.size) {
       changes.push({
         materialLineId: lineItem.itemId,
-        field: 'actual',
+        field: 'material.size',
         oldValue: lineItem.material.size,
         newValue: actual,
         rationale: rationale || 'Actual size specification added',
@@ -106,7 +106,7 @@ export default function LineItemRefinementModal({
     if (lengthFt && parseFloat(lengthFt) !== lineItem.stockLength) {
       changes.push({
         materialLineId: lineItem.itemId,
-        field: 'lengthFt',
+        field: 'stockLength',
         oldValue: lineItem.stockLength,
         newValue: parseFloat(lengthFt),
         rationale: rationale || 'Length specification added',
@@ -117,7 +117,7 @@ export default function LineItemRefinementModal({
     if (treatment && treatment !== lineItem.material.treatment) {
       changes.push({
         materialLineId: lineItem.itemId,
-        field: 'treatment',
+        field: 'material.treatment',
         oldValue: lineItem.material.treatment,
         newValue: treatment,
         rationale: rationale || 'Treatment specification added',
@@ -128,7 +128,7 @@ export default function LineItemRefinementModal({
     if (sku) {
       changes.push({
         materialLineId: lineItem.itemId,
-        field: 'sku',
+        field: 'material.sku',
         oldValue: undefined,
         newValue: sku,
         rationale: rationale || 'SKU specification added',

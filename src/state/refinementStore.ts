@@ -11,6 +11,8 @@ interface RefinementState {
   setRefinementStatus: (lineItemId: string, status: RefinementStatus) => void;
   addRefinementChange: (lineItemId: string, change: Omit<RefinementChange, 'id' | 'createdAt'>) => void;
   getPendingRefinements: (takeoffId: string) => string[];
+  getAppliedRefinements: (takeoffId: string) => RefinementChange[];
+  queueRefinement: (takeoffId: string, change: Omit<RefinementChange, 'id' | 'createdAt'>) => void;
   lockRefinement: (lineItemId: string) => void;
   unlockRefinement: (lineItemId: string) => void;
   clearRefinements: (takeoffId: string) => void;
@@ -65,6 +67,27 @@ export const useRefinementStore = create<RefinementState>()(
             !status.isLocked
           )
           .map(([lineItemId]) => lineItemId);
+      },
+
+      getAppliedRefinements: (takeoffId: string) => {
+        const state = get();
+        const allChanges: RefinementChange[] = [];
+        
+        Object.entries(state.refinementStatus)
+          .filter(([lineItemId, status]) => 
+            lineItemId.startsWith(takeoffId) && 
+            status.isRefined
+          )
+          .forEach(([_, status]) => {
+            allChanges.push(...status.changes);
+          });
+        
+        return allChanges;
+      },
+
+      queueRefinement: (takeoffId: string, change: Omit<RefinementChange, 'id' | 'createdAt'>) => {
+        const { addRefinementChange } = get();
+        addRefinementChange(change.materialLineId, change);
       },
 
       lockRefinement: (lineItemId: string) => {

@@ -193,6 +193,7 @@ export interface MaterialSpec {
   manufacturer?: string;
   model?: string;
   certificationMark?: string;
+  sku?: string;
   // Installation specifications
   installationMethod?: string;
   installationNotes?: string;
@@ -856,7 +857,7 @@ export interface ProcessingMeta {
 export interface RefinementChange {
   id: string;
   materialLineId: string;
-  field: keyof NonNullable<MaterialSpec["refinement"]>;
+  field: string; // e.g., "material.species", "material.grade", "stockLength"
   oldValue?: string | number;
   newValue: string | number;
   rationale?: string;
