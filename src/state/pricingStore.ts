@@ -6,6 +6,7 @@ import { SpecKey, toStableKey } from "../pricing/SpecKey";
 import { Qty } from "../pricing/Uom";
 import { TakeoffLineItem } from "../types/construction";
 import { MaterialSpecNormalizer } from "../pricing/MaterialSpecNormalizer";
+import { humanizeMaterialName } from "../utils/materialNameUtils";
 
 export type CostOptions = {
   // Core pricing options
@@ -256,7 +257,7 @@ export const usePricingStore = create<PricingStore>()(
     const normalizedSpec = MaterialSpecNormalizer.normalizeSpec(lineItem.material.spec);
     
     // Log the normalization for debugging
-    console.log(`Normalizing material spec: "${lineItem.material.spec}" -> "${normalizedSpec.normalizedSpec}" (confidence: ${normalizedSpec.confidence})`);
+    console.log(`Normalizing material spec: "${lineItem.material.spec}" (${humanizeMaterialName(lineItem.material.spec)}) -> "${normalizedSpec.normalizedSpec}" (confidence: ${normalizedSpec.confidence})`);
     
     // Use the normalized spec for better parsing
     const spec = normalizedSpec.normalizedSpec.toLowerCase();

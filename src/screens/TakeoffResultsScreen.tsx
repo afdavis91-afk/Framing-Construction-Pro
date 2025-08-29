@@ -16,6 +16,7 @@ import { enableAuditTrail } from "../pipeline/featureFlags";
 import { getAuditBundle, AuditBundle } from "../pipeline/audit/provider";
 import AuditDrawer from "../components/AuditDrawer";
 import { OrganizedFlagsAndIssues } from "../components/OrganizedFlagsAndIssues";
+import { humanizeMaterialName } from "../utils/materialNameUtils";
 
 type TakeoffResultsRouteProp = RouteProp<RootStackParamList, "TakeoffResults">;
 
@@ -205,6 +206,7 @@ export default function TakeoffResultsScreen() {
       const search = searchText.toLowerCase();
       filtered = filtered.filter(item => 
         item.material.spec.toLowerCase().includes(search) ||
+        humanizeMaterialName(item.material.spec).toLowerCase().includes(search) ||
         item.context.scope.toLowerCase().includes(search) ||
         item.material.size?.toLowerCase().includes(search) ||
         item.material.species?.toLowerCase().includes(search)

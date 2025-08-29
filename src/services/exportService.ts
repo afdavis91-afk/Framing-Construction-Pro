@@ -3,6 +3,7 @@ import * as Sharing from "expo-sharing";
 import { Takeoff, Project, TakeoffLineItem } from "../types/construction";
 import { useConstructionStore } from "../state/constructionStore";
 import { PricingComparison } from "../pricing/types";
+import { humanizeMaterialName } from "../utils/materialNameUtils";
 
 // Pipeline integration imports
 import { enableAuditTrail, loadLedger } from "../pipeline";
@@ -174,8 +175,8 @@ export class ExportService {
         this.escapeCSV(item.itemId),
         item.qty.toString(),
         item.uom,
-        this.escapeCSV(item.material.spec),
-        this.escapeCSV(item.material.grade),
+        this.escapeCSV(humanizeMaterialName(item.material.spec)),
+        this.escapeCSV(item.material.grade ? humanizeMaterialName(item.material.grade) : ""),
         this.escapeCSV(item.context.scope),
         this.escapeCSV(item.context.level),
         this.escapeCSV(item.context.sheetRef),
@@ -255,7 +256,7 @@ export class ExportService {
     takeoff.lineItems.forEach((item, index) => {
       lines.push(`\n${index + 1}. ${item.itemId}`);
       lines.push(`   Quantity: ${item.qty} ${item.uom}`);
-      lines.push(`   Material: ${item.material.spec} ${item.material.grade}`);
+      lines.push(`   Material: ${humanizeMaterialName(item.material.spec)} ${item.material.grade ? humanizeMaterialName(item.material.grade) : ""}`);
       lines.push(`   Location: ${item.context.level} - ${item.context.scope}`);
       lines.push(`   Reference: ${item.context.sheetRef}`);
       lines.push(`   Confidence: ${(item.confidence * 100).toFixed(1)}%`);
@@ -360,7 +361,7 @@ export class ExportService {
     pricingComparisons.forEach(comparison => {
       const row = [
         this.escapeCSV(comparison.lineItemId),
-        this.escapeCSV(comparison.materialSpec),
+        this.escapeCSV(humanizeMaterialName(comparison.materialSpec)),
         comparison.quantity.toString(),
         comparison.unit,
         comparison.liveRetail.bestQuote.totalPrice.toFixed(2),
@@ -435,11 +436,11 @@ export class ExportService {
         
         const row = [
           this.escapeCSV(category),
-          this.escapeCSV(item.material.spec),
-          this.escapeCSV(item.material.size || ""),
-          this.escapeCSV(item.material.grade || ""),
-          this.escapeCSV(item.material.species || ""),
-          this.escapeCSV(item.material.treatment || ""),
+          this.escapeCSV(humanizeMaterialName(item.material.spec)),
+          this.escapeCSV(item.material.size ? humanizeMaterialName(item.material.size) : ""),
+          this.escapeCSV(item.material.grade ? humanizeMaterialName(item.material.grade) : ""),
+          this.escapeCSV(item.material.species ? humanizeMaterialName(item.material.species) : ""),
+          this.escapeCSV(item.material.treatment ? humanizeMaterialName(item.material.treatment) : ""),
           item.qty.toString(),
           item.uom,
           wastePercent.toString() + "%",
@@ -751,8 +752,8 @@ export class ExportService {
         
         html += `
                     <tr>
-                        <td>${item.material.spec}</td>
-                        <td>${item.material.size || ""} ${item.material.grade || ""}</td>
+                        <td>${humanizeMaterialName(item.material.spec)}</td>
+                        <td>${item.material.size ? humanizeMaterialName(item.material.size) : ""} ${item.material.grade ? humanizeMaterialName(item.material.grade) : ""}</td>
                         <td>${item.qty.toLocaleString()}</td>
                         <td>${item.uom}</td>
                         <td class="${confidenceClass}">${(item.confidence * 100).toFixed(1)}%</td>

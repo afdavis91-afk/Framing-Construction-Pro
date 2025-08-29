@@ -4,6 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { TakeoffLineItem, ProjectDocument } from "../types/construction";
 import { enableAuditTrail } from "../pipeline/featureFlags";
 import { MaterialSpecNormalizer } from "../pricing/MaterialSpecNormalizer";
+import { humanizeMaterialName, getShortMaterialName } from "../utils/materialNameUtils";
 
 export default function LineItemCard({
   item,
@@ -67,9 +68,9 @@ export default function LineItemCard({
         </View>
 
         <Text className="text-sm text-gray-600 mb-2">
-          {item.material.spec} {item.material.grade}
-          {!isSheathing && item.material.species && ` ${item.material.species}`}
-          {item.material.treatment && ` (${item.material.treatment})`}
+          {humanizeMaterialName(item.material.spec)} {item.material.grade && humanizeMaterialName(item.material.grade)}
+          {!isSheathing && item.material.species && ` ${humanizeMaterialName(item.material.species)}`}
+          {item.material.treatment && ` (${humanizeMaterialName(item.material.treatment)})`}
         </Text>
 
         {/* Normalized Material Spec for Pricing */}
@@ -249,6 +250,7 @@ export default function LineItemCard({
               <View className="mb-2">
                 <Text className="text-xs font-medium text-gray-700 mb-1">Original Spec:</Text>
                 <Text className="text-sm text-gray-600 font-mono">{item.material.spec}</Text>
+                <Text className="text-xs text-gray-500 mt-1">Humanized: {humanizeMaterialName(item.material.spec)}</Text>
               </View>
 
               <View className="mb-2">

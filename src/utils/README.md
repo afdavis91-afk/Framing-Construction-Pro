@@ -1,110 +1,109 @@
-# Level Normalizer
+# Material Name Utilities
 
-The enhanced level normalizer provides intelligent, context-aware level detection for construction drawings and takeoff data.
+This module provides utility functions for converting raw material specification strings into human-readable formats.
 
-## Features
+## Overview
 
-- **Weighted scoring system** for more accurate level detection
-- **Context awareness** - sheet titles, IDs, and legends get scoring boosts
-- **Comprehensive pattern matching** covering international notation and abbreviations
-- **Backward compatibility** with existing code
-- **Robust error handling** for edge cases
+Construction material specifications often come in raw formats like `STUDS_2X4_16OC` or `PLYWOOD_3/4_4X8`. These utilities convert them to user-friendly formats like `Studs 2x4 16" OC` and `Plywood 3/4" 4'x8'`.
 
-## Basic Usage
+## Functions
 
-```typescript
-import { normalizeLevel, normalizeLevelScored, inferLevelFromSheet } from './levels';
+### `humanizeMaterialName(rawSpec: string): string`
 
-// Simple level normalization
-const level = normalizeLevel('First Floor'); // Returns 'GROUND FLOOR'
+Converts a raw material specification string into a human-readable format.
 
-// Get detailed scoring information
-const result = normalizeLevelScored('FFE +0\'-0"');
-// Returns: { level: 'FOUNDATION', score: 7 }
+**Examples:**
+- `STUDS_2X4_16OC` → `Studs 2x4 16" OC`
+- `PLYWOOD_3/4_4X8` → `Plywood 3/4" 4'x8'`
+- `NAILS_16D_COMMON` → `Nails 16d Common`
+- `OSB_7/16_4X8` → `OSB 7/16" 4'x8'`
 
-// Infer level from sheet information
-const sheetLevel = inferLevelFromSheet('A1.1', 'First Floor Plan');
-// Returns: 'GROUND FLOOR'
-```
+**Features:**
+- Converts underscores and hyphens to spaces
+- Handles common material types (studs, plates, headers, joists, etc.)
+- Processes dimensions (2x4, 3/4", etc.)
+- Handles spacing patterns (16" OC, 24" OC)
+- Preserves abbreviations (SPF, DF, LVL, OSB, PT)
+- Capitalizes appropriately
 
-## Advanced Usage with Context
+### `getShortMaterialName(rawSpec: string): string`
 
-```typescript
-// Boost scoring for sheet titles
-const titleResult = normalizeLevelScored('First Floor', { 
-  isSheetTitle: true 
-});
+Returns a shorter, more readable version of the material name for display in limited space.
 
-// Boost scoring for sheet IDs
-const idResult = normalizeLevelScored('L1', { 
-  isSheetId: true 
-});
+**Examples:**
+- `STUDS_2X4_16OC` → `Studs 2x4`
+- `PLYWOOD_3/4_4X8` → `Plywood 3/4"`
+- `JOISTS_2X8_16OC_8FT_SPAN` → `Joists 2x8`
 
-// Boost scoring for legends/indexes
-const legendResult = normalizeLevelScored('Level 2', { 
-  isIndexOrLegend: true 
-});
-```
+### `getMaterialCategory(rawSpec: string): string`
 
-## Supported Level Types
+Categorizes materials for grouping and organization purposes.
 
-- **FOUNDATION**: Basement, crawl space, slab on grade, parking levels
-- **GROUND FLOOR**: First floor, ground floor, level 1, main level
-- **SECOND FLOOR**: Second floor, upper floors, levels 2-9
-- **ROOF**: Roof plan, attic, ridge, top of plate/wall
-- **UNKNOWN**: Unrecognized or ambiguous levels
+**Categories:**
+- `Framing` - studs, plates, headers, joists, rafters, beams
+- `Sheathing` - plywood, OSB, sheathing, drywall, gypsum
+- `Fasteners` - nails, screws, fasteners, bolts
+- `Connectors` - hangers, straps, ties, brackets, clips
+- `Blocking` - blocking, firestopping, backing
+- `Other` - anything not matching the above categories
 
-## Pattern Examples
-
-### Foundation
-- `FFE +0'-0"`, `TOS`, `SOG`, `basement`, `P1`, `B2`
-- Sheet titles containing "Foundation Plan"
-
-### Ground Floor
-- `First Floor`, `Ground Floor`, `L1`, `01`, `1F`
-- Sheet titles like "A1.1 – First Floor Plan"
-
-### Second Floor
-- `Second Floor`, `L2`, `02`, `2F`, `L3`, `3rd Floor`
-- Sheet titles like "A1.2 – Second Floor Plan"
-
-### Roof
-- `Roof Plan`, `Ridge`, `TOP`, `TOW`, `Attic`
-- Sheet titles containing "Roof Plan"
-
-## Context Scoring
-
-The system applies multipliers based on context:
-- **Sheet Title**: +75% score boost (strongest signal)
-- **Sheet ID**: +35% score boost (modest signal)
-- **Legend/Index**: +25% score boost (weakest signal)
-
-## Migration from Old System
-
-The enhanced normalizer is fully backward compatible. Existing code will continue to work:
+## Usage
 
 ```typescript
-// Old code - still works
-import { normalizeLevel } from './levels';
-const level = normalizeLevel('L1');
+import { humanizeMaterialName, getShortMaterialName, getMaterialCategory } from '../utils/materialNameUtils';
 
-// New enhanced features available
-import { normalizeLevelScored } from './levels';
-const result = normalizeLevelScored('L1', { isSheetId: true });
+// Basic usage
+const humanized = humanizeMaterialName('STUDS_2X4_16OC');
+// Returns: "Studs 2x4 16" OC"
+
+// Short name for limited space
+const short = getShortMaterialName('STUDS_2X4_16OC');
+// Returns: "Studs 2x4"
+
+// Category for grouping
+const category = getMaterialCategory('STUDS_2X4_16OC');
+// Returns: "Framing"
 ```
+
+## Integration Points
+
+The material name utilities are now integrated throughout the application:
+
+### Components
+- **LineItemCard**: Displays humanized material names in the main view and expanded details
+- **TakeoffResultsScreen**: Uses humanized names in search functionality
+
+### Services
+- **ExportService**: All export formats (CSV, summary, material list, pricing comparison, HTML) now use humanized names
+- **PricingStore**: Console logs show both raw and humanized material names
+
+### Pricing
+- **Label utilities**: Pricing comparison titles use humanized material names
+
+## Benefits
+
+1. **Improved User Experience**: Material names are now readable and professional
+2. **Better Search**: Users can search using natural language terms
+3. **Professional Exports**: Reports and exports look more polished
+4. **Consistent Formatting**: All material names follow the same formatting rules
+5. **Accessibility**: Easier for users to understand material specifications
 
 ## Testing
 
-Run the test suite to verify functionality:
-
+Run the demo script to see examples:
 ```bash
-npm test src/test/level-normalizer.test.ts
+npx ts-node src/utils/materialNameDemo.ts
 ```
 
-## Performance
+Run the test suite:
+```bash
+npm test -- src/utils/materialNameUtils.test.ts
+```
 
-- **Fast pattern matching** using optimized regex patterns
-- **Efficient scoring** with minimal memory allocation
-- **Deterministic results** for consistent behavior
-- **Handles edge cases** gracefully without crashes
+## Future Enhancements
+
+- Add support for more material types and patterns
+- Implement localization for different regions
+- Add custom formatting rules for specific project types
+- Integrate with material databases for enhanced recognition
 

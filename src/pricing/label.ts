@@ -1,5 +1,6 @@
 import { PricingComparison } from "./types";
 import { categorizeMaterial } from "./catalog";
+import { humanizeMaterialName } from "../utils/materialNameUtils";
 
 function toTitleCase(s: string): string {
   return s.replace(/\w\S*/g, (t) => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase());
@@ -43,9 +44,9 @@ export function makeComparisonTitle(c: PricingComparison): string {
   }
 
   // If spec already descriptive, use it with grade if useful
-  const base = spec.trim();
+  const base = humanizeMaterialName(spec.trim());
   if (grade && !base.toLowerCase().includes(grade.toLowerCase())) {
-    return `${base} ${grade}`.trim();
+    return `${base} ${humanizeMaterialName(grade)}`.trim();
   }
   return base.length > 0 ? base : "Dimensional Lumber";
 }
