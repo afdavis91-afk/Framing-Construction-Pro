@@ -8,6 +8,7 @@ import {
   PriceSource
 } from "../types";
 import { getSuppliersForLocation, normalizeMaterial } from "../catalog";
+import { ScraperService } from "../../services/scraping/ScraperService";
 
 // Live retail pricing provider - integrates with major retailers
 export class LiveRetailProvider implements PricingProvider {
@@ -94,23 +95,15 @@ export class LiveRetailProvider implements PricingProvider {
     request: DualPricingRequest, 
     normalizedMaterial: any
   ): Promise<PriceQuote> {
-    
-    // In production, this would scrape or call APIs for Home Depot, Lowe's, etc.
-    // For now, we'll simulate realistic pricing based on material type and location
-    
-    const basePrice = this.estimateBasePrice(request.lineItem.material.spec, normalizedMaterial);
-    const locationAdjustment = Number.isFinite(request.location.costIndex) ? request.location.costIndex : 1.0;
-    const supplierAdjustment = this.getSupplierPriceAdjustment(supplier.name);
-    
-    const unitPrice = basePrice * locationAdjustment * supplierAdjustment;
+    // Live scrape-backed pricing
+    const query = `${request.lineItem.material.spec}`;
+    const scraped = await ScraperService.getPriceForQuery(query, supplier.name, request.location.zipCode);
+    const unitPrice = scraped?.unitPrice ?? this.estimateBasePrice(request.lineItem.material.spec, normalizedMaterial);
     const safeQuantity = Number.isFinite(normalizedMaterial.normalizedQuantity) && normalizedMaterial.normalizedQuantity > 0 
       ? normalizedMaterial.normalizedQuantity : 0;
-    const totalPrice = unitPrice * safeQuantity;
-    
-    // Apply waste factor with safety check
     const safeWasteFactor = Number.isFinite(request.wasteFactorPct) && request.wasteFactorPct >= 0 
       ? request.wasteFactorPct : 0;
-    const wasteAdjustedPrice = totalPrice * (1 + safeWasteFactor / 100);
+    const totalPrice = unitPrice * safeQuantity * (1 + safeWasteFactor / 100);
     
     return {
       supplierId: supplier.id,
@@ -119,20 +112,17 @@ export class LiveRetailProvider implements PricingProvider {
       quantity: safeQuantity,
       unit: normalizedMaterial.normalizedUnit,
       unitPrice: Number.isFinite(unitPrice) ? unitPrice : 0,
-      totalPrice: Number.isFinite(wasteAdjustedPrice) ? wasteAdjustedPrice : 0,
+      totalPrice: Number.isFinite(totalPrice) ? totalPrice : 0,
       availability: this.estimateAvailability(supplier, request),
       leadTime: supplier.averageDeliveryDays,
-      validUntil: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours
-      confidence: this.calculateConfidence(supplier, "scrape"),
-      source: "scrape" as PriceSource,
+      validUntil: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      confidence: scraped ? 0.75 : this.calculateConfidence(supplier, "estimated"),
+      source: scraped ? (scraped.source) : ("estimated" as PriceSource),
       metadata: {
         wasteFactorApplied: safeWasteFactor,
-        locationAdjustment,
-        supplierAdjustment,
         normalizedFrom: `${request.lineItem.qty} ${request.lineItem.uom}`,
         assumptions: normalizedMaterial.assumptions,
-        ...(safeQuantity === 0 ? { quantityWarning: "Invalid quantity detected, set to 0" } : {}),
-        ...(safeWasteFactor !== request.wasteFactorPct ? { wasteFactorWarning: "Invalid waste factor, using 0%" } : {})
+        scrapedUrl: scraped?.url,
       }
     };
   }
@@ -142,23 +132,16 @@ export class LiveRetailProvider implements PricingProvider {
     request: DualPricingRequest,
     normalizedMaterial: any
   ): Promise<PriceQuote> {
-    
-    // Lumber yards typically have better prices but higher minimums
-    const basePrice = this.estimateBasePrice(request.lineItem.material.spec, normalizedMaterial);
-    const locationAdjustment = Number.isFinite(request.location.costIndex) ? request.location.costIndex : 1.0;
-    const lumberYardDiscount = 0.85; // 15% discount vs big box
-    
-    const unitPrice = basePrice * locationAdjustment * lumberYardDiscount;
+    const query = `${request.lineItem.material.spec}`;
+    const scraped = await ScraperService.getPriceForQuery(query, supplier.name, request.location.zipCode);
+    const unitPrice = scraped?.unitPrice ?? this.estimateBasePrice(request.lineItem.material.spec, normalizedMaterial) * 0.9;
     const safeQuantity = Number.isFinite(normalizedMaterial.normalizedQuantity) && normalizedMaterial.normalizedQuantity > 0 
       ? normalizedMaterial.normalizedQuantity : 0;
-    const totalPrice = unitPrice * safeQuantity;
     const safeWasteFactor = Number.isFinite(request.wasteFactorPct) && request.wasteFactorPct >= 0 
       ? request.wasteFactorPct : 0;
-    const wasteAdjustedPrice = totalPrice * (1 + safeWasteFactor / 100);
-    
-    // Check minimum order
-    const meetsMinimum = wasteAdjustedPrice >= (supplier.minimumOrder || 0);
-    
+    const totalPrice = unitPrice * safeQuantity * (1 + safeWasteFactor / 100);
+    const meetsMinimum = totalPrice >= (supplier.minimumOrder || 0);
+
     return {
       supplierId: supplier.id,
       supplierName: supplier.name,
@@ -166,18 +149,17 @@ export class LiveRetailProvider implements PricingProvider {
       quantity: safeQuantity,
       unit: normalizedMaterial.normalizedUnit,
       unitPrice: Number.isFinite(unitPrice) ? unitPrice : 0,
-      totalPrice: Number.isFinite(wasteAdjustedPrice) ? wasteAdjustedPrice : 0,
+      totalPrice: Number.isFinite(totalPrice) ? totalPrice : 0,
       availability: meetsMinimum ? "in_stock" : "special_order",
       leadTime: supplier.averageDeliveryDays,
-      validUntil: new Date(Date.now() + 48 * 60 * 60 * 1000), // 48 hours
-      confidence: this.calculateConfidence(supplier, "api"),
-      source: "api" as PriceSource,
+      validUntil: new Date(Date.now() + 48 * 60 * 60 * 1000),
+      confidence: scraped ? 0.75 : this.calculateConfidence(supplier, "estimated"),
+      source: scraped ? (scraped.source) : ("estimated" as PriceSource),
       metadata: {
         wasteFactorApplied: safeWasteFactor,
         minimumOrderMet: meetsMinimum,
         minimumOrder: supplier.minimumOrder,
-        discount: "15% lumber yard discount applied",
-        ...(safeQuantity === 0 ? { quantityWarning: "Invalid quantity detected, set to 0" } : {})
+        scrapedUrl: scraped?.url,
       }
     };
   }
@@ -187,16 +169,13 @@ export class LiveRetailProvider implements PricingProvider {
     request: DualPricingRequest,
     normalizedMaterial: any
   ): Promise<PriceQuote> {
-    
-    // Online suppliers often have competitive prices but longer lead times
-    const basePrice = this.estimateBasePrice(request.lineItem.material.spec, normalizedMaterial);
-    const onlineDiscount = 0.90; // 10% discount
-    const shippingCost = this.estimateShippingCost(normalizedMaterial.normalizedQuantity, request.location);
-    
-    const unitPrice = basePrice * onlineDiscount;
+    const query = `${request.lineItem.material.spec}`;
+    const scraped = await ScraperService.getPriceForQuery(query, supplier.name, request.location.zipCode);
+    const unitPrice = scraped?.unitPrice ?? this.estimateBasePrice(request.lineItem.material.spec, normalizedMaterial) * 0.95;
     const materialCost = unitPrice * normalizedMaterial.normalizedQuantity;
+    const shippingCost = this.estimateShippingCost(normalizedMaterial.normalizedQuantity, request.location);
     const totalPrice = (materialCost + shippingCost) * (1 + request.wasteFactorPct / 100);
-    
+
     return {
       supplierId: supplier.id,
       supplierName: supplier.name,
@@ -206,14 +185,13 @@ export class LiveRetailProvider implements PricingProvider {
       unitPrice,
       totalPrice,
       availability: "special_order",
-      leadTime: supplier.averageDeliveryDays + 3, // Additional shipping time
-      validUntil: new Date(Date.now() + 12 * 60 * 60 * 1000), // 12 hours
-      confidence: this.calculateConfidence(supplier, "api"),
-      source: "api" as PriceSource,
+      leadTime: supplier.averageDeliveryDays + 3,
+      validUntil: new Date(Date.now() + 12 * 60 * 60 * 1000),
+      confidence: scraped ? 0.7 : this.calculateConfidence(supplier, "estimated"),
+      source: scraped ? (scraped.source) : ("estimated" as PriceSource),
       metadata: {
         shippingCost,
-        onlineDiscount: "10% online discount applied",
-        extendedLeadTime: "Additional 3 days for shipping"
+        scrapedUrl: scraped?.url,
       }
     };
   }
@@ -223,15 +201,11 @@ export class LiveRetailProvider implements PricingProvider {
     request: DualPricingRequest,
     normalizedMaterial: any
   ): Promise<PriceQuote> {
-    
-    // Generic supplier pricing
-    const basePrice = this.estimateBasePrice(request.lineItem.material.spec, normalizedMaterial);
-    const locationAdjustment = request.location.costIndex;
-    const reliabilityAdjustment = 0.95 + (supplier.reliability * 0.1); // Higher reliability = slight premium
-    
-    const unitPrice = basePrice * locationAdjustment * reliabilityAdjustment;
+    const query = `${request.lineItem.material.spec}`;
+    const scraped = await ScraperService.getPriceForQuery(query, supplier.name, request.location.zipCode);
+    const unitPrice = scraped?.unitPrice ?? this.estimateBasePrice(request.lineItem.material.spec, normalizedMaterial);
     const totalPrice = unitPrice * normalizedMaterial.normalizedQuantity * (1 + request.wasteFactorPct / 100);
-    
+
     return {
       supplierId: supplier.id,
       supplierName: supplier.name,
@@ -243,11 +217,10 @@ export class LiveRetailProvider implements PricingProvider {
       availability: "in_stock",
       leadTime: supplier.averageDeliveryDays,
       validUntil: new Date(Date.now() + 24 * 60 * 60 * 1000),
-      confidence: this.calculateConfidence(supplier, "estimated"),
-      source: "estimated" as PriceSource,
+      confidence: scraped ? 0.7 : this.calculateConfidence(supplier, "estimated"),
+      source: scraped ? (scraped.source) : ("estimated" as PriceSource),
       metadata: {
-        reliabilityAdjustment,
-        estimationMethod: "generic_supplier_model"
+        scrapedUrl: scraped?.url,
       }
     };
   }

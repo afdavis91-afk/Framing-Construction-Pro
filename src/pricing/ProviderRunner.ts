@@ -1,13 +1,12 @@
-import { SpecKey, toStableKey } from "./SpecKey";
 import { Qty } from "./Uom";
 import { PriceQuote } from "./PriceQuote";
 import { regionalize } from "./RegionIndex";
 import { landedUnitPrice } from "./Landed";
 import { selectPrice, SelectorOptions } from "./Selector";
-import { blend } from "./Blend";
 import { createLedgerEntry, LedgerEntry } from "./Ledger";
 import { pricingOrchestrator } from "./index";
 import { TakeoffLineItem } from "../types/construction";
+import { SpecKey, toStableKey } from "./SpecKey";
 
 export interface PricingRequest {
   specKey: SpecKey;
@@ -15,7 +14,7 @@ export interface PricingRequest {
   options: {
     useRegionalIndex: boolean;
     useLanded: boolean;
-    blendCatalogLive: number; // 0..1
+    blendCatalogLive: number; // kept for compat, unused
     requireInStock: boolean;
     maxQuoteAgeDays: number;
     minAccept: number;
@@ -33,7 +32,7 @@ export interface PricingResult {
   p25: number;
   p75: number;
   quotes: PriceQuote[];
-  selectionBasis: "CATALOG" | "LIVE" | "BLENDED";
+  selectionBasis: "LIVE";
   specKeyStable: string;
   ledger: LedgerEntry[];
 }
@@ -43,244 +42,130 @@ export class ProviderRunner {
 
   async getBestQuotes(request: PricingRequest): Promise<PricingResult> {
     const specKeyStable = toStableKey(request.specKey);
-    
-    // Clear previous ledger entries for this spec
     this.ledger = [];
-    
-    // Log initial assumption
+
     this.addLedgerEntry("ASSUMPTION", specKeyStable, "Pricing request initiated", {
       specKey: request.specKey,
       qty: request.qty,
       options: request.options,
-      projectZip: request.projectZip
+      projectZip: request.projectZip,
     });
 
     try {
-      // Convert SpecKey to TakeoffLineItem for existing orchestrator
       const lineItem = this.specKeyToLineItem(request.specKey, request.qty);
-      
-      // Get default preferences
       const preferences = pricingOrchestrator.getDefaultPreferences();
-      
-      // Get dual pricing from existing orchestrator
       const comparison = await pricingOrchestrator.getDualPricing(lineItem, preferences);
-      
-      // Convert to our PriceQuote format
-      const catalogQuotes: PriceQuote[] = [];
+
       const liveQuotes: PriceQuote[] = [];
-      
-      // Process baseline (catalog) quotes
-      if (comparison.baseline) {
-        catalogQuotes.push({
-          vendor: "RSMeans Baseline",
-          currency: "USD",
-          unitPrice: comparison.baseline.cciAdjustedPrice / comparison.quantity,
-          priceAsOf: comparison.baseline.dataAge ? 
-            new Date(Date.now() - comparison.baseline.dataAge * 24 * 60 * 60 * 1000).toISOString() : 
-            new Date().toISOString(),
-          fetchedAt: new Date().toISOString(),
-          stock: "IN_STOCK",
-          parsingScore: comparison.baseline.confidence,
-          vendorReliability: 0.9,
-          sourceLocator: "rsmeans_baseline"
-        });
-      }
-      
-      // Process live retail quotes
       if (comparison.liveRetail && comparison.liveRetail.quotes) {
-        comparison.liveRetail.quotes.forEach(quote => {
+        comparison.liveRetail.quotes.forEach((quote) => {
           liveQuotes.push({
             vendor: quote.supplierName,
             currency: "USD",
             unitPrice: quote.unitPrice,
             priceAsOf: quote.validUntil.toISOString(),
             fetchedAt: new Date().toISOString(),
-            stock: quote.availability === "in_stock" ? "IN_STOCK" : 
-                   quote.availability === "limited" ? "LIMITED" : "BACKORDER",
+            stock:
+              quote.availability === "in_stock"
+                ? "IN_STOCK"
+                : quote.availability === "limited"
+                ? "LIMITED"
+                : "BACKORDER",
             location: quote.metadata?.location,
             minQty: quote.metadata?.minimumOrder,
             parsingScore: quote.confidence,
             vendorReliability: quote.metadata?.reliability ?? 0.7,
-            sourceLocator: quote.supplierId
+            sourceLocator: quote.supplierId,
           });
         });
       }
-      
-      // Apply regional index if requested
+
+      // Regional index
       if (request.options.useRegionalIndex && request.specKey.region) {
         this.addLedgerEntry("ASSUMPTION", specKeyStable, "Regional index applied", {
           region: request.specKey.region,
-          marketIndex: regionalize(1, request.specKey.region)
+          marketIndex: regionalize(1, request.specKey.region),
         });
-        
-        catalogQuotes.forEach(q => {
-          q.unitPrice = regionalize(q.unitPrice, request.specKey.region);
-        });
-        liveQuotes.forEach(q => {
-          q.unitPrice = regionalize(q.unitPrice, request.specKey.region);
+        liveQuotes.forEach((q) => {
+          q.unitPrice = regionalize(q.unitPrice, request.specKey.region!);
         });
       }
-      
-      // Apply landed cost if requested
+
+      // Landed cost
       if (request.options.useLanded && request.projectZip) {
         this.addLedgerEntry("ASSUMPTION", specKeyStable, "Landed cost calculation enabled", {
-          projectZip: request.projectZip
+          projectZip: request.projectZip,
         });
-        
-        catalogQuotes.forEach(q => {
-          q.unitPrice = landedUnitPrice(q, request.qty, request.projectZip);
-        });
-        liveQuotes.forEach(q => {
-          q.unitPrice = landedUnitPrice(q, request.qty, request.projectZip);
+        liveQuotes.forEach((q) => {
+          q.unitPrice = landedUnitPrice(q, request.qty, request.projectZip!);
         });
       }
-      
-      // Apply currency conversion if needed
+
+      // FX
       if (request.options.fxRate && request.options.fxRate !== 1.0) {
         this.addLedgerEntry("ASSUMPTION", specKeyStable, "Currency conversion applied", {
           fxRate: request.options.fxRate,
           fromCurrency: "USD",
-          toCurrency: request.options.currency
+          toCurrency: request.options.currency,
         });
-        
-        catalogQuotes.forEach(q => {
-          q.unitPrice *= request.options.fxRate!;
-        });
-        liveQuotes.forEach(q => {
+        liveQuotes.forEach((q) => {
           q.unitPrice *= request.options.fxRate!;
         });
       }
-      
-      // De-duplicate quotes
-      const allQuotes = [...catalogQuotes, ...liveQuotes];
-      const deduplicated = this.deduplicateQuotes(allQuotes);
-      
+
+      const deduplicated = this.deduplicateQuotes(liveQuotes);
       this.addLedgerEntry("INFERENCE", specKeyStable, "Quote deduplication completed", {
-        originalCount: allQuotes.length,
+        originalCount: liveQuotes.length,
         deduplicatedCount: deduplicated.length,
-        removedCount: allQuotes.length - deduplicated.length
+        removedCount: liveQuotes.length - deduplicated.length,
       });
-      
-      // Select prices for each stream
+
       const selectorOptions: SelectorOptions = {
         maxQuoteAgeDays: request.options.maxQuoteAgeDays,
         minAccept: request.options.minAccept,
         preferVendors: request.options.preferVendors,
-        requireInStock: request.options.requireInStock
+        requireInStock: request.options.requireInStock,
       };
-      
-      let catalogResult: ReturnType<typeof selectPrice> | null = null;
-      let liveResult: ReturnType<typeof selectPrice> | null = null;
-      
-      if (catalogQuotes.length > 0) {
-        const catalogPrices = catalogQuotes.map(q => q.unitPrice);
-        catalogResult = selectPrice(catalogPrices, catalogQuotes, selectorOptions);
-        
-        this.addLedgerEntry("INFERENCE", specKeyStable, "Catalog pricing selection completed", {
-          quotesCount: catalogQuotes.length,
-          selectedPrice: catalogResult.unitPrice,
-          confidence: catalogResult.score,
-          p25: catalogResult.p25,
-          p75: catalogResult.p75
-        });
-      }
-      
-      if (liveQuotes.length > 0) {
-        const livePrices = liveQuotes.map(q => q.unitPrice);
-        liveResult = selectPrice(livePrices, liveQuotes, selectorOptions);
-        
-        this.addLedgerEntry("INFERENCE", specKeyStable, "Live pricing selection completed", {
-          quotesCount: liveQuotes.length,
-          selectedPrice: liveResult.unitPrice,
-          confidence: liveResult.score,
-          p25: liveResult.p25,
-          p75: liveResult.p75
-        });
-      }
-      
-      // Blend or select final result
-      let finalResult: PricingResult;
-      let selectionBasis: "CATALOG" | "LIVE" | "BLENDED";
-      
-      if (catalogResult && liveResult && request.options.blendCatalogLive > 0 && request.options.blendCatalogLive < 1) {
-        // Blend catalog and live
-        const blendRatio = request.options.blendCatalogLive;
-        const blendedPrice = blend(catalogResult.unitPrice, liveResult.unitPrice, 1 - blendRatio, blendRatio);
-        const blendedScore = blend(catalogResult.score, liveResult.score, 1 - blendRatio, blendRatio);
-        const blendedP25 = blend(catalogResult.p25, liveResult.p25, 1 - blendRatio, blendRatio);
-        const blendedP75 = blend(catalogResult.p75, liveResult.p75, 1 - blendRatio, blendRatio);
-        
-        selectionBasis = "BLENDED";
-        finalResult = {
-          unitPrice: blendedPrice,
-          score: blendedScore,
-          p25: blendedP25,
-          p75: blendedP75,
-          quotes: [...catalogResult.used, ...liveResult.used],
-          selectionBasis,
-          specKeyStable,
-          ledger: [...this.ledger]
-        };
-        
-        this.addLedgerEntry("DECISION", specKeyStable, "Blended pricing selected", {
-          blendRatio,
-          catalogPrice: catalogResult.unitPrice,
-          livePrice: liveResult.unitPrice,
-          blendedPrice,
-          finalScore: blendedScore
-        });
-      } else if (liveResult && (request.options.blendCatalogLive >= 1 || !catalogResult)) {
-        // Live only
-        selectionBasis = "LIVE";
-        finalResult = {
-          unitPrice: liveResult.unitPrice,
-          score: liveResult.score,
-          p25: liveResult.p25,
-          p75: liveResult.p75,
-          quotes: liveResult.used,
-          selectionBasis,
-          specKeyStable,
-          ledger: [...this.ledger]
-        };
-        
-        this.addLedgerEntry("DECISION", specKeyStable, "Live pricing selected", {
-          reason: "Live quotes available and preferred",
-          selectedPrice: liveResult.unitPrice,
-          confidence: liveResult.score
-        });
-      } else if (catalogResult) {
-        // Catalog only
-        selectionBasis = "CATALOG";
-        finalResult = {
-          unitPrice: catalogResult.unitPrice,
-          score: catalogResult.score,
-          p25: catalogResult.p25,
-          p75: catalogResult.p75,
-          quotes: catalogResult.used,
-          selectionBasis,
-          specKeyStable,
-          ledger: [...this.ledger]
-        };
-        
-        this.addLedgerEntry("DECISION", specKeyStable, "Catalog pricing selected", {
-          reason: "No live quotes or catalog preferred",
-          selectedPrice: catalogResult.unitPrice,
-          confidence: catalogResult.score
-        });
-      } else {
-        throw new Error("No valid pricing data available");
-      }
-      
+
+      if (deduplicated.length === 0) throw new Error("No valid pricing data available");
+
+      const prices = deduplicated.map((q) => q.unitPrice);
+      const selected = selectPrice(prices, deduplicated, selectorOptions);
+
+      this.addLedgerEntry("INFERENCE", specKeyStable, "Live pricing selection completed", {
+        quotesCount: deduplicated.length,
+        selectedPrice: selected.unitPrice,
+        confidence: selected.score,
+        p25: selected.p25,
+        p75: selected.p75,
+      });
+
+      const finalResult: PricingResult = {
+        unitPrice: selected.unitPrice,
+        score: selected.score,
+        p25: selected.p25,
+        p75: selected.p75,
+        quotes: selected.used,
+        selectionBasis: "LIVE",
+        specKeyStable,
+        ledger: [...this.ledger],
+      };
+
+      this.addLedgerEntry("DECISION", specKeyStable, "Live pricing selected", {
+        reason: "Live quotes available and preferred",
+        selectedPrice: selected.unitPrice,
+        confidence: selected.score,
+      });
+
       return finalResult;
-      
     } catch (error) {
       this.addLedgerEntry("DECISION", specKeyStable, "Pricing failed", {
-        error: error instanceof Error ? error.message : "Unknown error"
+        error: error instanceof Error ? error.message : "Unknown error",
       });
       throw error;
     }
   }
-  
+
   private addLedgerEntry(
     type: "ASSUMPTION" | "INFERENCE" | "DECISION",
     specKeyStable: string,
@@ -290,17 +175,17 @@ export class ProviderRunner {
     const entry = createLedgerEntry(type, specKeyStable, message, data);
     this.ledger.push(entry);
   }
-  
+
   private deduplicateQuotes(quotes: PriceQuote[]): PriceQuote[] {
     const seen = new Set<string>();
-    return quotes.filter(q => {
+    return quotes.filter((q) => {
       const key = `${q.sourceLocator}_${q.priceAsOf}_${Math.round(q.unitPrice * 100)}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
   }
-  
+
   private specKeyToLineItem(specKey: SpecKey, qty: Qty): TakeoffLineItem {
     return {
       itemId: toStableKey(specKey),
@@ -309,10 +194,10 @@ export class ProviderRunner {
         grade: specKey.grade || "STD",
         size: specKey.profile,
         species: specKey.species,
-        treatment: specKey.coating
+        treatment: specKey.coating,
       },
       qty: qty.value,
-      uom: qty.uom as any, // Convert UOM to construction types
+      uom: qty.uom as any,
       context: {
         scope: `${specKey.profile || ""} ${specKey.species || ""}`.trim(),
         wallType: "unknown",
@@ -320,11 +205,11 @@ export class ProviderRunner {
         sheetRef: "unknown",
         viewRef: "unknown",
         bbox: [0, 0, 0, 0],
-        sourceNotes: []
+        sourceNotes: [],
       },
       assumptions: [],
       confidence: 0.9,
-      evidenceRefs: []
+      evidenceRefs: [],
     };
   }
 }

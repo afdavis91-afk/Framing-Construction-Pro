@@ -4,7 +4,9 @@ import { useRoute, RouteProp, useNavigation } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { RootStackParamList } from "../navigation/AppNavigator";
 import { usePricingStore } from "../state/pricingStore";
+import { useConstructionStore } from "../state/constructionStore";
 import PricingResultsList from "../components/pricing/PricingResultsList";
+import TotalProjectCostCard from "../components/pricing/TotalProjectCostCard";
 
 type ProjectPricingRouteProp = RouteProp<RootStackParamList, "ProjectPricing">;
 
@@ -15,6 +17,13 @@ export default function ProjectPricingScreen() {
   
   const { lastResultByProject } = usePricingStore();
   const result = lastResultByProject[projectId];
+  const { projects } = useConstructionStore();
+  const project = projects.find(p => p.id === projectId);
+  const takeoff = project?.takeoffs?.slice().sort((a,b)=> new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())[0];
+  const qtyMap: Record<string, number> = {};
+  (takeoff?.lineItems || []).forEach(li => { qtyMap[li.itemId] = li.qty; });
+  const total = (result?.lines || []).reduce((sum, line) => sum + (line.unitPrice * (qtyMap[line.materialId] || 0)), 0);
+  const avgConfidence = (result?.lines || []).length > 0 ? (result.lines.reduce((s, l) => s + l.score, 0) / result.lines.length) : 0;
   
   if (!result) {
     return (
@@ -38,16 +47,19 @@ export default function ProjectPricingScreen() {
   
   return (
     <SafeAreaView className="flex-1 bg-gray-50">
+      <View className="bg-white p-4 border-b border-gray-200">
+        <View className="flex-row justify-between items-center">
+          <View>
+            <Text className="text-lg font-semibold text-gray-900 mb-1">Project Pricing</Text>
+            <Text className="text-sm text-gray-500">{result.lines.length} items priced</Text>
+          </View>
+        </View>
+      </View>
+      <TotalProjectCostCard total={total} itemsCount={result.lines.length} lastUpdated={new Date(result.asOfISO)} confidence={avgConfidence} />
       <PricingResultsList
         result={result}
-        onLinePress={(lineIndex) => {
-          // TODO: Navigate to focused audit view
-          console.log("Line pressed:", lineIndex);
-        }}
-        onAuditPress={(lineIndex) => {
-          // TODO: Navigate to audit screen
-          console.log("Audit pressed:", lineIndex);
-        }}
+        onLinePress={(lineIndex) => {}}
+        onAuditPress={(lineIndex) => {}}
       />
     </SafeAreaView>
   );
