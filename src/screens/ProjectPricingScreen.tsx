@@ -22,7 +22,8 @@ export default function ProjectPricingScreen() {
   const project = projects.find(p => p.id === projectId);
   const takeoff = project?.takeoffs?.slice().sort((a,b)=> new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())[0];
   const qtyMap: Record<string, number> = {};
-  (takeoff?.lineItems || []).forEach(li => { qtyMap[li.itemId] = li.qty; });
+  const uomMap: Record<string, string> = {} as any;
+  (takeoff?.lineItems || []).forEach(li => { qtyMap[li.itemId] = li.qty; uomMap[li.itemId] = li.uom as any; });
   const total = (result?.lines || []).reduce((sum, line) => sum + (line.unitPrice * (qtyMap[line.materialId] || 0)), 0);
   const avgConfidence = (result?.lines || []).length > 0 ? (result.lines.reduce((s, l) => s + l.score, 0) / result.lines.length) : 0;
   
@@ -79,8 +80,10 @@ export default function ProjectPricingScreen() {
       <TotalProjectCostCard total={total} itemsCount={result.lines.length} lastUpdated={new Date(result.asOfISO)} confidence={avgConfidence} />
       <PricingResultsList
         result={result}
-        onLinePress={(lineIndex) => {}}
-        onAuditPress={(lineIndex) => {}}
+        qtyMap={qtyMap}
+        uomMap={uomMap}
+        onLinePress={() => {}}
+        onAuditPress={() => {}}
       />
     </SafeAreaView>
   );
