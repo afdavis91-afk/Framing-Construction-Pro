@@ -20,7 +20,7 @@ export async function analyzeWallLegendExample() {
     const { text, schema } = promptForWallLegend("A1.01");
     
     // 3. Run vision analysis
-    const result = await visionClient.runVision({
+    const result = await visionClient.runVision<any>({
       system: systemPolicy,
       userText: text,
       imageBase64: "your_base64_image_here", // From your HighResCropper
@@ -49,7 +49,7 @@ export async function analyzeHeaderScheduleExample() {
     const systemPolicy = buildSystemPolicy();
     const { text, schema } = promptForHeaderSchedule("S1.01");
     
-    const result = await visionClient.runVision({
+    const result = await visionClient.runVision<any>({
       system: systemPolicy,
       userText: text,
       imageBase64: "your_schedule_image_here",
@@ -115,7 +115,7 @@ export async function useVisionEnrichmentModuleExample() {
   const mockLineItems = [
     {
       itemId: 'wall_1',
-      uom: 'LF',
+      uom: 'LF' as const,
       qty: 100,
       material: {
         spec: 'Douglas Fir-Larch',
@@ -128,7 +128,7 @@ export async function useVisionEnrichmentModuleExample() {
         level: 'First Floor',
         sheetRef: 'A1.01',
         viewRef: 'Floor Plan',
-        bbox: [0, 0, 100, 100],
+        bbox: [0, 0, 100, 100] as [number, number, number, number],
         sourceNotes: [],
       },
       assumptions: [],
@@ -207,7 +207,7 @@ export async function customVisionTaskExample() {
   try {
     const systemPolicy = buildSystemPolicy();
     
-    const result = await visionClient.runVision({
+    const result = await visionClient.runVision<any>({
       system: systemPolicy,
       userText: customPrompt.text,
       imageBase64: "your_detail_image_here",
@@ -250,7 +250,7 @@ export async function batchVisionProcessingExample() {
             prompt = promptForWallLegend('A1.01'); // fallback
         }
         
-        return visionClient.runVision({
+        return visionClient.runVision<any>({
           system: systemPolicy,
           userText: prompt.text,
           imageBase64: image.base64,

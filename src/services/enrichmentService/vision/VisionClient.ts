@@ -21,7 +21,7 @@ export interface VisionResult<T> {
 }
 
 export class VisionClient {
-  private cache = new Map<string, unknown>();
+  private cache = new Map<string, any>();
   private retryCount = 0;
   private readonly maxRetries = 1;
 
@@ -30,20 +30,17 @@ export class VisionClient {
     
     // Check cache first
     if (this.cache.has(cacheKey)) {
-      const cached = this.cache.get(cacheKey);
-      if (cached !== undefined) {
-        return cached as T;
-      }
+      return this.cache.get(cacheKey) as T;
     }
 
     try {
       const result = await this.callVisionAPI(args);
       
       // Cache successful results
-      this.cache.set(cacheKey, result as unknown);
+      this.cache.set(cacheKey, result);
       this.retryCount = 0; // Reset retry counter
       
-      return result;
+      return result as T;
     } catch (error) {
       if (this.retryCount < this.maxRetries) {
         this.retryCount++;
@@ -85,7 +82,7 @@ export class VisionClient {
     });
 
     const raw = response.choices[0]?.message?.content ?? "{}";
-    const parsed = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
     
     // Basic type validation - in production you might want to use a schema validator like Zod
     if (typeof parsed === 'object' && parsed !== null) {
