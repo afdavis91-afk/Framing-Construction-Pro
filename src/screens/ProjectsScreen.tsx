@@ -278,7 +278,7 @@ export default function ProjectsScreen() {
             <Ionicons name="construct" size={48} color="#3B82F6" />
           </View>
           <Text className="text-2xl font-bold text-gray-900 mb-3 text-center">
-            Welcome to Construction Takeoff
+            Welcome to Framelist AI
           </Text>
           <Text className="text-gray-600 text-center mb-8 leading-6">
             Create your first project to start analyzing construction documents and generating comprehensive material takeoffs with AI-powered precision.
@@ -463,18 +463,6 @@ export default function ProjectsScreen() {
                     placeholder="Enter project name"
                     className="border border-gray-300 rounded-lg px-3 py-3 text-base"
                     autoFocus
-                  />
-                </View>
-
-                <View className="mb-4">
-                  <Text className="text-gray-700 font-medium mb-2">Address</Text>
-                  <TextInput
-                    value={projectAddress}
-                    onChangeText={setProjectAddress}
-                    placeholder="Enter project address (optional)"
-                    className="border border-gray-300 rounded-lg px-3 py-3 text-base"
-                    multiline
-                    numberOfLines={2}
                   />
                 </View>
 
