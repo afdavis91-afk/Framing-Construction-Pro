@@ -215,7 +215,12 @@ export default function DocumentViewerScreen() {
         <ActivityIndicator size="large" color="#3B82F6" />
         <Text className="text-gray-600 mt-4">Rendering page {progress.current} of {progress.total}...</Text>
         {convertError ? (
-          <Text className="text-red-600 mt-2">{convertError}</Text>
+          <View className="items-center mt-2">
+            <Text className="text-red-600 mb-2">{convertError}</Text>
+            <Pressable onPress={() => { setConvertError(null); loadImageManifest(); }} className="bg-blue-500 px-4 py-2 rounded-lg">
+              <Text className="text-white font-medium">Retry Conversion</Text>
+            </Pressable>
+          </View>
         ) : null}
       </SafeAreaView>
     );
