@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect } from "react";
-import { View } from "react-native";
+import { View, Text } from "react-native";
 import { Image } from "expo-image";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
@@ -37,6 +37,7 @@ export default function DocumentPageViewer({
   const translateY = useSharedValue(0);
   const savedTranslateX = useSharedValue(0);
   const savedTranslateY = useSharedValue(0);
+  const [imageError, setImageError] = useState(false);
 
   const initialScale = Math.min(
     containerWidth / page.width,
@@ -160,7 +161,24 @@ export default function DocumentPageViewer({
             contentFit="contain"
             transition={200}
             placeholder={{ blurhash: "L6PZfSi_.AyE_3t7t7R**0o#DgR4" }}
+            onError={() => setImageError(true)}
           />
+
+          {imageError && (
+            <View
+              style={{
+                position: "absolute",
+                width: page.width * initialScale,
+                height: page.height * initialScale,
+                backgroundColor: "rgba(255, 255, 255, 0.8)",
+                justifyContent: "center",
+                alignItems: "center",
+                zIndex: 1,
+              }}
+            >
+              <Text>Failed to load image</Text>
+            </View>
+          )}
 
           {highlights.map((h, idx) => {
             const c = convertPDFToScreen(h);

@@ -18,11 +18,49 @@ export interface ProjectDocument {
   uploadedAt: Date;
   processed: boolean;
   processingStatus: ProcessingStatus;
+  imageManifest?: PDFImageManifest;
 }
 
 export type DocumentType = "architectural" | "structural" | "specifications" | "addenda";
 
 export type ProcessingStatus = "pending" | "processing" | "completed" | "failed";
+
+// PDF Image Viewer Types
+export interface PDFImageManifest {
+  documentId: string;
+  totalPages: number;
+  createdAt: Date;
+  pdfSize: number;
+  pages: PDFPageInfo[];
+  cacheDirectory: string;
+  version: string;
+}
+
+export interface PDFPageInfo {
+  pageNumber: number;
+  width: number;
+  height: number;
+  thumbnailPath: string;
+  fullImagePath: string;
+  aspectRatio: number;
+  fileSize: number;
+}
+
+export interface DocumentViewerBBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color?: string;
+  label?: string;
+}
+
+export interface DocumentViewerState {
+  currentPage: number;
+  zoomLevel: number;
+  panOffset: { x: number; y: number };
+  highlights: DocumentViewerBBox[];
+}
 
 export interface ProjectInfo {
   name: string;

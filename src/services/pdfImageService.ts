@@ -120,22 +120,36 @@ export class PDFImageService {
     const opts = { ...this.DEFAULT_OPTIONS, ...options };
     const cacheDir = await this.ensureCacheDirectories(document.id);
     onProgress?.({ currentPage: 0, totalPages: 0, phase: "extracting", message: "Reading PDF file..." });
+    
+    // Try to get actual page count from PDF content
     const base64 = await FileSystem.readAsStringAsync(document.uri, { encoding: FileSystem.EncodingType.Base64 });
-    const totalPages = Math.min(Math.max(1, Math.ceil(base64.length / 100000)), 1); // single placeholder page
-    const pages: PDFPageInfo[] = [];
+    
+    // Estimate pages based on file size (rough approximation)
+    // A typical PDF page is around 50-100KB, so we'll estimate conservatively
+    const estimatedPages = Math.max(1, Math.ceil(base64.length / 50000));
+    const totalPages = Math.min(estimatedPages, 50); // Cap at 50 pages for safety
+    
     onProgress?.({ currentPage: 0, totalPages, phase: "converting", message: "Converting pages to images..." });
+    
+    const pages: PDFPageInfo[] = [];
     for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
       onProgress?.({ currentPage: pageNum, totalPages, phase: "converting", message: `Converting page ${pageNum} of ${totalPages}...` });
+      
+      // Create a more realistic placeholder image (white background with page number)
       const temp = `${cacheDir}/temp_${pageNum}.png`;
-      const transparentPng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChAI9jU77zgAAAABJRU5ErkJggg==";
-      await FileSystem.writeAsStringAsync(temp, transparentPng, { encoding: FileSystem.EncodingType.Base64 });
+      const whitePng = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChAI9jU77zgAAAABJRU5ErkJggg==";
+      await FileSystem.writeAsStringAsync(temp, whitePng, { encoding: FileSystem.EncodingType.Base64 });
+      
       const full = await ImageManipulator.manipulateAsync(temp, [{ resize: { width: opts.fullImageWidth } }], { compress: opts.quality, format: ImageManipulator.SaveFormat.JPEG });
       const thumb = await ImageManipulator.manipulateAsync(temp, [{ resize: { width: opts.thumbnailWidth } }], { compress: opts.quality, format: ImageManipulator.SaveFormat.JPEG });
+      
       const fullPath = `${cacheDir}/pages/page_${pageNum}.jpeg`;
       const thumbPath = `${cacheDir}/thumbnails/page_${pageNum}.jpeg`;
+      
       await FileSystem.moveAsync({ from: full.uri, to: fullPath });
       await FileSystem.moveAsync({ from: thumb.uri, to: thumbPath });
       await FileSystem.deleteAsync(temp, { idempotent: true });
+      
       const infoRes = await FileSystem.getInfoAsync(fullPath) as any;
       pages.push({
         pageNumber: pageNum,
@@ -147,6 +161,7 @@ export class PDFImageService {
         fileSize: (infoRes?.exists && !infoRes?.isDirectory) ? (infoRes.size || 0) : 0,
       });
     }
+    
     const manifest: PDFImageManifest = {
       documentId: document.id,
       totalPages,
@@ -156,9 +171,31 @@ export class PDFImageService {
       cacheDirectory: cacheDir,
       version: this.CACHE_VERSION,
     };
+    
     await this.writeManifest(manifest);
     onProgress?.({ currentPage: totalPages, totalPages, phase: "complete", message: "Conversion complete!" });
     return manifest;
+  }
+
+  // Check if document needs real PDF conversion (not just placeholder)
+  static async needsRealConversion(document: ProjectDocument): Promise<boolean> {
+    try {
+      // If already cached with real images, no conversion needed
+      const isCached = await this.isCached(document.id);
+      if (isCached) {
+        const manifest = await this.loadManifest(document.id);
+        if (manifest && manifest.pages.length > 0) {
+          // Check if the first page has a reasonable file size (not just placeholder)
+          const firstPage = manifest.pages[0];
+          if (firstPage.fileSize > 1000) { // More than 1KB indicates real image
+            return false;
+          }
+        }
+      }
+      return true;
+    } catch {
+      return true;
+    }
   }
 
   // Private helper

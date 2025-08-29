@@ -77,32 +77,56 @@ export default function DocumentViewerScreen() {
     try {
       setIsLoadingImages(true);
       setConvertError(null);
+      
       const isCached = await PDFImageService.isCached(document.id);
       if (isCached) {
         const manifest = await PDFImageService.loadManifest(document.id);
         setImageManifest(manifest);
       } else if (document.processed) {
-        // Prepare conversion via WebView + PDF.js
-        pagesBuffer.current = [];
-        setProgress({ current: 0, total: 0 });
-        const cacheDir = await PDFImageService.ensureCacheDirectories(document.id);
-        cacheDirRef.current = cacheDir;
-        // Copy source PDF into cache dir to ensure read access
-        const sourcePath = `${cacheDir}/source.pdf`;
-        try {
-          // If already exists, skip copy
-          const info = await FileSystem.getInfoAsync(sourcePath);
-          if (!info.exists) {
-            await FileSystem.copyAsync({ from: document.uri, to: sourcePath });
+        // Check if we need real PDF conversion or can use placeholder
+        const needsRealConversion = await PDFImageService.needsRealConversion(document);
+        
+        if (needsRealConversion) {
+          // Prepare conversion via WebView + PDF.js
+          pagesBuffer.current = [];
+          setProgress({ current: 0, total: 0 });
+          const cacheDir = await PDFImageService.ensureCacheDirectories(document.id);
+          cacheDirRef.current = cacheDir;
+          
+          // Copy source PDF into cache dir to ensure read access
+          const sourcePath = `${cacheDir}/source.pdf`;
+          try {
+            // If already exists, skip copy
+            const info = await FileSystem.getInfoAsync(sourcePath);
+            if (!info.exists) {
+              await FileSystem.copyAsync({ from: document.uri, to: sourcePath });
+            }
+          } catch {
+            // Fallback: try write/read base64 if copy fails (rare)
+            const base64Data = await FileSystem.readAsStringAsync(document.uri, { encoding: FileSystem.EncodingType.Base64 });
+            await FileSystem.writeAsStringAsync(sourcePath, base64Data, { encoding: FileSystem.EncodingType.Base64 });
           }
-        } catch {
-          // Fallback: try write/read base64 if copy fails (rare)
-          const base64Data = await FileSystem.readAsStringAsync(document.uri, { encoding: FileSystem.EncodingType.Base64 });
-          await FileSystem.writeAsStringAsync(sourcePath, base64Data, { encoding: FileSystem.EncodingType.Base64 });
+          setPdfPath(sourcePath);
+          setReadAccessDir(cacheDir);
+          setConverting(true);
+        } else {
+          // Use placeholder conversion for quick preview
+          try {
+            const manifest = await PDFImageService.convertPDFToImages(document);
+            setImageManifest(manifest);
+          } catch (error) {
+            setConvertError("Failed to create document preview");
+          }
         }
-        setPdfPath(sourcePath);
-        setReadAccessDir(cacheDir);
-        setConverting(true);
+      } else {
+        // Document not processed, try to process it
+        try {
+          await documentProcessingService.processDocument(projectId, documentId);
+          // Retry loading after processing
+          setTimeout(() => loadImageManifest(), 1000);
+        } catch (error) {
+          setConvertError("Document processing failed");
+        }
       }
     } catch (error) {
       setConvertError("Failed to prepare document");
@@ -126,7 +150,7 @@ export default function DocumentViewerScreen() {
 
   const handlePageChange = (pageNumber: number) => {
     if (pageNumber >= 1 && pageNumber <= (imageManifest?.totalPages || 0)) {
-      setViewerState(prev => ({ ...prev, currentPage: pageNumber }));
+      setViewerState((prev: DocumentViewerState) => ({ ...prev, currentPage: pageNumber }));
     }
   };
 
@@ -148,19 +172,30 @@ export default function DocumentViewerScreen() {
       const cacheDir = cacheDirRef.current;
       const fullImagePath = `${cacheDir}/pages/page_${pageNumber}.jpeg`;
       const thumbPath = `${cacheDir}/thumbnails/page_${pageNumber}.jpeg`;
+      
       await FileSystem.writeAsStringAsync(fullImagePath, base64, { encoding: FileSystem.EncodingType.Base64 });
+      
       const thumb = await ImageManipulator.manipulateAsync(fullImagePath, [{ resize: { width: 200 } }], { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG });
       await FileSystem.moveAsync({ from: thumb.uri, to: thumbPath });
+      
       const infoRes = await FileSystem.getInfoAsync(fullImagePath) as any;
       const fileSize = (infoRes?.exists && !infoRes?.isDirectory) ? (infoRes.size || 0) : 0;
+      
       pagesBuffer.current.push({ pageNumber, width, height, thumbnailPath: thumbPath, fullImagePath, aspectRatio: width / height, fileSize });
-      setProgress(prev => ({ current: pageNumber, total: prev.total }));
-    } catch {}
+      setProgress((prev: { current: number; total: number }) => ({ current: pageNumber, total: prev.total }));
+    } catch (error) {
+      // Continue with other pages even if one fails
+    }
   };
 
   const onDone = async () => {
     try {
       const pages = pagesBuffer.current.sort((a, b) => a.pageNumber - b.pageNumber);
+      
+      if (pages.length === 0) {
+        throw new Error('No pages were converted successfully');
+      }
+      
       const manifest: PDFImageManifest = {
         documentId,
         totalPages: pages.length,
@@ -170,21 +205,42 @@ export default function DocumentViewerScreen() {
         cacheDirectory: cacheDirRef.current,
         version: "1.0",
       };
+      
       await PDFImageService.writeManifest(manifest);
+      
       setImageManifest(manifest);
       updateDocument(documentId, { imageManifest: manifest });
       setConverting(false);
       setPdfPath(null);
       PDFImageService.manageCacheSize().catch(() => {});
+      
     } catch (e) {
       setConverting(false);
       setConvertError("Failed to finalize conversion");
+      
+      // Fallback to placeholder conversion if WebView fails
+      try {
+        const fallbackManifest = await PDFImageService.convertPDFToImages(document!);
+        setImageManifest(fallbackManifest);
+      } catch (fallbackError) {
+        // Fallback also failed
+      }
     }
   };
 
   const onError = (message: string) => {
     setConvertError(message || "Render error");
     setConverting(false);
+    
+    // Fallback to placeholder conversion if WebView fails
+    setTimeout(async () => {
+      try {
+        const fallbackManifest = await PDFImageService.convertPDFToImages(document!);
+        setImageManifest(fallbackManifest);
+      } catch (fallbackError) {
+        // Fallback conversion failed
+      }
+    }, 1000);
   };
 
   if (!document) {
@@ -214,6 +270,11 @@ export default function DocumentViewerScreen() {
         ) : null}
         <ActivityIndicator size="large" color="#3B82F6" />
         <Text className="text-gray-600 mt-4">Rendering page {progress.current} of {progress.total}...</Text>
+        {progress.total > 0 && (
+          <View className="w-64 bg-gray-200 rounded-full h-2 mt-4">
+            <View className="bg-blue-500 h-2 rounded-full" style={{ width: `${(progress.current / progress.total) * 100}%` }} />
+          </View>
+        )}
         {convertError ? (
           <View className="items-center mt-2">
             <Text className="text-red-600 mb-2">{convertError}</Text>
@@ -337,6 +398,9 @@ export default function DocumentViewerScreen() {
               <Text className="text-green-600 font-medium ml-2">Document Processed</Text>
             </View>
             <Text className="text-gray-500 text-center text-sm">This document is ready for takeoff generation and image viewing</Text>
+            <Pressable onPress={loadImageManifest} className="bg-green-500 px-4 py-2 rounded-lg mt-3">
+              <Text className="text-white font-medium">Load Images</Text>
+            </Pressable>
           </View>
         )}
         {document.processingStatus === "processing" && (
