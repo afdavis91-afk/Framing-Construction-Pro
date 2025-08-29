@@ -15,6 +15,7 @@ import { useNetInfo } from "@react-native-community/netinfo";
 import { enableAuditTrail } from "../pipeline/featureFlags";
 import { getAuditBundle, AuditBundle } from "../pipeline/audit/provider";
 import AuditDrawer from "../components/AuditDrawer";
+import { OrganizedFlagsAndIssues } from "../components/OrganizedFlagsAndIssues";
 
 type TakeoffResultsRouteProp = RouteProp<RootStackParamList, "TakeoffResults">;
 
@@ -1137,45 +1138,12 @@ export default function TakeoffResultsScreen() {
              <View style={{ width: 52 }} />
            </View>
             <ScrollView className="flex-1 p-4">
-              {/* Flags & Issues moved here */}
+              {/* Flags & Issues - Organized */}
               <View className="mb-4">
-                <Text className="text-lg font-semibold text-gray-900 mb-3">Flags & Issues {flagsView.length > 0 ? `(${flagsView.length})` : ""}</Text>
-                {flagsView.length === 0 ? (
-                  <View className="bg-green-50 p-3 rounded-lg border border-green-200 items-center">
-                    <Ionicons name="checkmark-circle" size={20} color="#10B981" />
-                    <Text className="text-green-700 mt-2">No issues found for this run</Text>
-                  </View>
-                ) : (
-                  flagsView.map((flag, index) => {
-                    const sev = (flag.severity || "low") as any;
-                    const colorMap: Record<string, string> = { critical: "#EF4444", high: "#F97316", medium: "#EAB308", low: "#3B82F6" };
-                    const color = colorMap[sev] || "#3B82F6";
-                    const bg = `${color}20`;
-                    const icon = flag.type === "ASSUMPTION" ? "bulb-outline" : (sev === "critical" || sev === "high") ? "warning" : "information-circle";
-                    return (
-                      <View key={index} className="p-3 rounded-lg border mb-2" style={{ backgroundColor: bg, borderColor: color + "40" }}>
-                        <View className="flex-row items-start">
-                          <Ionicons name={icon as any} size={20} color={flag.type === "ASSUMPTION" ? "#10B981" : color} />
-                          <View className="flex-1 ml-2">
-                            <Text className="font-medium" style={{ color }}>{flag.type === "ASSUMPTION" ? "Intelligent Assumption" : String(flag.type).replace(/_/g, " ")}</Text>
-                            <Text className="text-sm mt-1" style={{ color }}>{flag.message}</Text>
-                            {Array.isArray((flag as any).sheets) && (flag as any).sheets.length > 0 ? (
-                              <Text className="text-xs mt-1" style={{ color }}>{flag.type === "ASSUMPTION" ? "Applied to: " : "Sheets: "}{((flag as any).sheets || []).join(", ")}</Text>
-                            ) : null}
-                          </View>
-                        </View>
-                      </View>
-                    );
-                  })
-                )}
-                {(flagsView.length > 0 || allItems.length === 0) && (
-                  <Pressable
-                    onPress={() => navigation.navigate("ProjectDetails", { projectId })}
-                    className="mt-2 bg-gray-900 p-3 rounded-lg items-center"
-                  >
-                    <Text className="text-white font-medium">Reprocess now</Text>
-                  </Pressable>
-                )}
+                <OrganizedFlagsAndIssues
+                  flags={flagsView}
+                  onReprocess={() => navigation.navigate("ProjectDetails", { projectId })}
+                />
               </View>
 
               {/* Assumption Summary */}
