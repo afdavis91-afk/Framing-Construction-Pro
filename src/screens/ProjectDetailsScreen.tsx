@@ -19,6 +19,8 @@ import { ProjectDocument, DocumentType, StepTraceEvent } from "../types/construc
 import { documentProcessingService } from "../services/documentProcessingService";
 import { usePricingStore } from "../state/pricingStore";
 import { usePricingRunner } from "../hooks/usePricingRunner";
+import { useRefinementStore } from '../state/refinementStore';
+import RefinementModal from '../components/RefinementModal';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type ProjectDetailsRouteProp = RouteProp<RootStackParamList, "ProjectDetails">;

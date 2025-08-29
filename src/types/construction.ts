@@ -119,6 +119,8 @@ export interface TakeoffLineItem {
     evidenceIds: string[];
     assumptionIds: string[];
   };
+  // NEW: Refinement tracking
+  refinementStatus?: RefinementStatus;
 }
 
 export type UnitOfMeasure = "EA" | "LF" | "SF" | "BF" | "LBS";
@@ -194,6 +196,16 @@ export interface MaterialSpec {
   // Installation specifications
   installationMethod?: string;
   installationNotes?: string;
+  // NEW: Refinement fields for actual lumber specs
+  refinement?: {
+    species?: string;
+    grade?: string;
+    nominal?: string;
+    actual?: string;
+    lengthFt?: number;
+    treatment?: string;
+    sku?: string;
+  };
 }
 
 export interface ItemContext {
@@ -839,4 +851,25 @@ export interface ProcessingMeta {
    timestamp: string; // ISO string
    refs?: EvidenceReference[];
  }
+
+// NEW: Refinement change tracking
+export interface RefinementChange {
+  id: string;
+  materialLineId: string;
+  field: keyof NonNullable<MaterialSpec["refinement"]>;
+  oldValue?: string | number;
+  newValue: string | number;
+  rationale?: string;
+  createdAt: string;
+  createdBy: string;
+}
+
+// NEW: Refinement status for takeoff lines
+export interface RefinementStatus {
+  isRefined: boolean;
+  isLocked: boolean;
+  changes: RefinementChange[];
+  lastRefinedAt?: string;
+  lastRefinedBy?: string;
+}
 
