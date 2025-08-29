@@ -1,5 +1,5 @@
 import { BaseStrategy, StrategyResult, StrategyContext } from '../base/BaseStrategy';
-import { PipeCtx } from '../../types';
+import { PipeCtx } from '../../PipeCtx';
 
 export interface JoistScheduleData {
   joistSize: string;

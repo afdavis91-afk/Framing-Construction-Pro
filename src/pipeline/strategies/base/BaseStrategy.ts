@@ -1,4 +1,5 @@
-import { Evidence, Assumption, Inference, PipeCtx } from '../../types';
+import { Evidence, Assumption, Inference } from '../../types';
+import { PipeCtx } from '../../PipeCtx';
 
 export interface StrategyResult<T = any> {
   success: boolean;
@@ -66,7 +67,7 @@ export abstract class BaseStrategy<T = any> {
   /**
    * Create an inference from strategy results
    */
-  protected createInference(
+  public createInference(
     result: StrategyResult<T>,
     context: StrategyContext,
     ctx: PipeCtx

@@ -50,7 +50,12 @@ export function policyFromSettings(settings: any): Partial<Policy> {
     if (settings.pricing.timeoutMs) pricingOverrides.timeoutMs = settings.pricing.timeoutMs;
   }
   
-  return {
-    pricing: pricingOverrides,
-  };
+  // Only return pricing if we have overrides, otherwise return empty object
+  if (Object.keys(pricingOverrides).length > 0) {
+    return {
+      pricing: pricingOverrides as Policy['pricing'], // Type assertion to satisfy the requirement
+    };
+  }
+  
+  return {};
 }

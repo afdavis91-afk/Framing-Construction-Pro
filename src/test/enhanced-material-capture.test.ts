@@ -11,6 +11,13 @@ describe('Enhanced Material Capture', () => {
       cornerStudCount: 3,
       tIntersectionStudCount: 2,
       headerBearing: 3.5,
+      wasteFactors: {
+        studsPct: 10,
+        platesPct: 5,
+        sheathingPct: 10,
+        blockingPct: 15,
+        fastenersPct: 5,
+      },
     };
     pdfService = new PDFAnalysisService(standards);
   });

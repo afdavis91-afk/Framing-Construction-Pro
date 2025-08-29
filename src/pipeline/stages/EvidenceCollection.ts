@@ -1,4 +1,5 @@
-import { Stage, PipeCtx, Evidence } from '../types';
+import { Stage, Evidence } from '../types';
+import { PipeCtx } from '../PipeCtx';
 import { ProjectDocument } from '../../types/construction';
 
 export interface EvidenceCollectionInput {

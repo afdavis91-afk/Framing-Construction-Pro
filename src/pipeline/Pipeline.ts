@@ -1,4 +1,6 @@
-import { Stage, PipeCtx, InferenceLedger, Policy } from './types';
+import { Stage, Policy } from './types';
+import { PipeCtx } from './PipeCtx';
+import { InferenceLedger } from './InferenceLedger';
 import { policyManager } from './PolicyManager';
 
 export interface PipelineResult<T> {

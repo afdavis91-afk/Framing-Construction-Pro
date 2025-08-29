@@ -184,9 +184,9 @@ async function runBacktest(asOf: string): Promise<BacktestSummary> {
 }
 
 function printSummary(summary: BacktestSummary): void {
-  console.log("=" * 60);
+  console.log("=".repeat(60));
   console.log("BACKTEST SUMMARY");
-  console.log("=" * 60);
+  console.log("=".repeat(60));
   console.log(`Total Cases: ${summary.totalCases}`);
   console.log(`Passed: ${summary.passedCases}`);
   console.log(`Failed: ${summary.failedCases}`);

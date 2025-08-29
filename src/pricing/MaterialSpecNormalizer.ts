@@ -234,7 +234,12 @@ export class MaterialSpecNormalizer {
     grade?: string;
     confidence: number;
   } {
-    let bestMatch = { category: "misc", species: undefined, grade: undefined, confidence: 0.5 };
+    let bestMatch: {
+      category: string;
+      species?: string;
+      grade?: string;
+      confidence: number;
+    } = { category: "misc", species: undefined, grade: undefined, confidence: 0.5 };
     
     for (const [key, info] of Object.entries(this.MATERIAL_PATTERNS)) {
       for (const pattern of info.patterns) {

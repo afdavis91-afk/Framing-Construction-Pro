@@ -1,4 +1,5 @@
-import { Stage, PipeCtx, Decision, Flag } from '../types';
+import { Stage, Decision, Flag } from '../types';
+import { PipeCtx } from '../PipeCtx';
 import { MultiStrategyInferenceOutput } from './MultiStrategyInference';
 import { ConflictResolver, ConflictResolutionResult } from '../conflict/ConflictResolver';
 import { BaseStrategy } from '../strategies/base/BaseStrategy';

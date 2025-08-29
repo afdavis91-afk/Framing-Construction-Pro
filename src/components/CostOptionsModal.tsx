@@ -18,6 +18,11 @@ export default function CostOptionsModal({
   initialOptions = {}
 }: CostOptionsModalProps) {
   const [options, setOptions] = useState<CostOptions>({
+    useRegionalIndex: true,
+    useLanded: false,
+    blendCatalogLive: 0.6,
+    requireInStock: false,
+    maxQuoteAgeDays: 30,
     minAccept: 0.8,
     maxConcurrent: 5,
     retries: 3,

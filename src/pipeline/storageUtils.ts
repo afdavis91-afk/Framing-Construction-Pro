@@ -18,13 +18,15 @@ export async function saveLedger(ledger: InferenceLedger, docId: string, runId: 
     // Use AsyncStorage or similar storage mechanism
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(key, JSON.stringify(data));
-    } else if (typeof AsyncStorage !== 'undefined') {
-      // For React Native
-      const { AsyncStorage } = await import('@react-native-async-storage/async-storage');
-      await AsyncStorage.setItem(key, JSON.stringify(data));
     } else {
-      // Fallback to console for debugging
-      console.log(`[Ledger Storage] Would save to key: ${key}`, data);
+      try {
+        // For React Native
+        const AsyncStorage = await import('@react-native-async-storage/async-storage');
+        await AsyncStorage.default.setItem(key, JSON.stringify(data));
+      } catch {
+        // Fallback to console for debugging
+        console.log(`[Ledger Storage] Would save to key: ${key}`, data);
+      }
     }
   } catch (error) {
     console.warn('Failed to save ledger:', error);
@@ -42,14 +44,16 @@ export async function loadLedger(docId: string, runId: string): Promise<Inferenc
     // Use AsyncStorage or similar storage mechanism
     if (typeof localStorage !== 'undefined') {
       data = localStorage.getItem(key);
-    } else if (typeof AsyncStorage !== 'undefined') {
-      // For React Native
-      const { AsyncStorage } = await import('@react-native-async-storage/async-storage');
-      data = await AsyncStorage.getItem(key);
     } else {
-      // Fallback to console for debugging
-      console.log(`[Ledger Storage] Would load from key: ${key}`);
-      return null;
+      try {
+        // For React Native
+        const AsyncStorage = await import('@react-native-async-storage/async-storage');
+        data = await AsyncStorage.default.getItem(key);
+      } catch {
+        // Fallback to console for debugging
+        console.log(`[Ledger Storage] Would load from key: ${key}`);
+        return null;
+      }
     }
     
     if (data) {
@@ -81,13 +85,15 @@ export async function deleteLedger(docId: string, runId: string): Promise<void> 
     
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(key);
-    } else if (typeof AsyncStorage !== 'undefined') {
-      // For React Native
-      const { AsyncStorage } = await import('@react-native-async-storage/async-storage');
-      await AsyncStorage.removeItem(key);
     } else {
-      // Fallback to console for debugging
-      console.log(`[Ledger Storage] Would delete key: ${key}`);
+      try {
+        // For React Native
+        const AsyncStorage = await import('@react-native-async-storage/async-storage');
+        await AsyncStorage.default.removeItem(key);
+      } catch {
+        // Fallback to console for debugging
+        console.log(`[Ledger Storage] Would delete key: ${key}`);
+      }
     }
   } catch (error) {
     console.warn('Failed to delete ledger:', error);
@@ -104,13 +110,15 @@ export async function listLedgerKeys(docId: string): Promise<string[]> {
     if (typeof localStorage !== 'undefined') {
       // For web, we can't easily list all keys, so return empty
       return [];
-    } else if (typeof AsyncStorage !== 'undefined') {
-      // For React Native
-      const { AsyncStorage } = await import('@react-native-async-storage/async-storage');
-      const allKeys = await AsyncStorage.getAllKeys();
-      return allKeys.filter(key => key.startsWith(`ledger:${docId}:`));
     } else {
-      return [];
+      try {
+        // For React Native
+        const AsyncStorage = await import('@react-native-async-storage/async-storage');
+        const allKeys = await AsyncStorage.default.getAllKeys();
+        return allKeys.filter((key: string) => key.startsWith(`ledger:${docId}:`));
+      } catch {
+        return [];
+      }
     }
   } catch (error) {
     console.warn('Failed to list ledger keys:', error);

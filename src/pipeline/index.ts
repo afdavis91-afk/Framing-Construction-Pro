@@ -33,5 +33,5 @@ export { Ledger } from './ledger';
 export { createContext, appendEvidence, appendInference, appendDecision, appendFlag, type MaybeCtx, type SimplePipeCtx } from './context';
 export { saveLedger, loadLedger, deleteLedger, listLedgerKeys } from './storageUtils';
 
-// Re-export types for convenience
-export type { Evidence, Assumption, Inference, Decision, Flag, Policy, PipeCtx } from './types';
+// Re-export types for convenience (excluding conflicting class names)
+export type { Evidence, Assumption, Inference, Decision, Flag, Policy } from './types';

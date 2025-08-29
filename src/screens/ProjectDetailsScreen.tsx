@@ -46,6 +46,8 @@ export default function ProjectDetailsScreen() {
   const [resultTitle, setResultTitle] = useState("");
   const [resultMessage, setResultMessage] = useState("");
   const [traceDocId, setTraceDocId] = useState<string | null>(null);
+  // NEW: Refinement modal state
+  const [showRefinementModal, setShowRefinementModal] = useState(false);
   
   const project = projects.find(p => p.id === projectId);
   
@@ -53,9 +55,17 @@ export default function ProjectDetailsScreen() {
   const { lastResultByProject } = usePricingStore();
   const { isRunning, status, error, runPricingForProject } = usePricingRunner(projectId);
   
+  // NEW: Refinement store
+  const { getPendingRefinements } = useRefinementStore();
+  
   const pricingResult = lastResultByProject[projectId];
   const hasTakeoffs = (project?.takeoffs?.length || 0) > 0;
   
+  // NEW: Get pending refinements count
+  const pendingRefinementsCount = project?.takeoffs?.reduce((total, takeoff) => {
+    return total + getPendingRefinements(takeoff.id).length;
+  }, 0) || 0;
+
   React.useEffect(() => {
     if (project) {
       setCurrentProject(project);
@@ -512,6 +522,42 @@ export default function ProjectDetailsScreen() {
           )}
         </View>
 
+        {/* NEW: Refinement Section */}
+        {hasTakeoffs && (
+          <View className="p-4">
+            <View className="flex-row justify-between items-center mb-4">
+              <Text className="text-lg font-semibold text-gray-900">Refine Takeoff</Text>
+              {pendingRefinementsCount > 0 && (
+                <View className="bg-blue-100 px-2 py-1 rounded-full">
+                  <Text className="text-blue-700 text-xs font-medium">
+                    {pendingRefinementsCount} pending
+                  </Text>
+                </View>
+              )}
+            </View>
+            
+            <View className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+              <Pressable
+                onPress={() => setShowRefinementModal(true)}
+                className="p-4"
+              >
+                <View className="flex-row items-center justify-between">
+                  <View className="flex-row items-center">
+                    <Ionicons name="construct-outline" size={24} color="#8B5CF6" />
+                    <View className="ml-3">
+                      <Text className="font-medium text-gray-900">Refine with Actual Lumber Specs</Text>
+                      <Text className="text-sm text-gray-500">
+                        Convert generic lines to real SKUs and re-price
+                      </Text>
+                    </View>
+                  </View>
+                  <Ionicons name="chevron-forward" size={20} color="#9CA3AF" />
+                </View>
+              </Pressable>
+            </View>
+          </View>
+        )}
+
         {/* NEW: Pricing Section */}
         <View className="p-4">
           <View className="flex-row justify-between items-center mb-4">
@@ -597,6 +643,17 @@ export default function ProjectDetailsScreen() {
           )}
         </View>
       </ScrollView>
+
+      {/* NEW: Refinement Modal */}
+      {showRefinementModal && project?.takeoffs?.[0] && (
+        <RefinementModal
+          visible={showRefinementModal}
+          onClose={() => setShowRefinementModal(false)}
+          takeoffId={project.takeoffs[0].id}
+          lineItemId="temp" // TODO: Get actual line item ID when modal is opened
+          materialName="Material" // TODO: Get actual material name
+        />
+      )}
 
       {/* Result Modal */}
       <Modal

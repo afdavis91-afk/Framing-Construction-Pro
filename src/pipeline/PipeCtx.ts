@@ -1,4 +1,5 @@
-import { InferenceLedger, Policy, PipeCtx as IPipeCtx } from './types';
+import { Policy, PipeCtx as IPipeCtx } from './types';
+import { InferenceLedger } from './InferenceLedger';
 
 export class PipeCtx implements IPipeCtx {
   public ledger: InferenceLedger;

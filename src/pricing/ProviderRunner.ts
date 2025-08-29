@@ -311,11 +311,20 @@ export class ProviderRunner {
         species: specKey.species,
         treatment: specKey.coating
       },
-      quantity: qty.value,
-      unit: qty.uom as any, // Convert UOM to construction types
-      category: specKey.mat.toLowerCase(),
-      scope: `${specKey.profile || ""} ${specKey.species || ""}`.trim(),
-      confidence: 0.9
+      qty: qty.value,
+      uom: qty.uom as any, // Convert UOM to construction types
+      context: {
+        scope: `${specKey.profile || ""} ${specKey.species || ""}`.trim(),
+        wallType: "unknown",
+        level: "unknown",
+        sheetRef: "unknown",
+        viewRef: "unknown",
+        bbox: [0, 0, 0, 0],
+        sourceNotes: []
+      },
+      assumptions: [],
+      confidence: 0.9,
+      evidenceRefs: []
     };
   }
 }

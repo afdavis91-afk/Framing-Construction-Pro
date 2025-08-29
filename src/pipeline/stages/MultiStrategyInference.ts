@@ -1,4 +1,5 @@
-import { Stage, PipeCtx, Inference } from '../types';
+import { Stage, Inference } from '../types';
+import { PipeCtx } from '../PipeCtx';
 import { AssumptionSeedingOutput } from './AssumptionSeeding';
 import { BaseStrategy, StrategyContext } from '../strategies/base/BaseStrategy';
 import { JoistScheduleStrategy } from '../strategies/joist/JoistScheduleStrategy';

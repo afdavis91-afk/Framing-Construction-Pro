@@ -1,4 +1,5 @@
-import { Stage, PipeCtx, Assumption } from '../types';
+import { Stage, Assumption } from '../types';
+import { PipeCtx } from '../PipeCtx';
 import { EvidenceCollectionOutput } from './EvidenceCollection';
 
 export interface AssumptionSeedingInput extends EvidenceCollectionOutput {}

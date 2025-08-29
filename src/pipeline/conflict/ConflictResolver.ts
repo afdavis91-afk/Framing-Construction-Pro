@@ -1,4 +1,5 @@
-import { Inference, Decision, Flag, PipeCtx } from '../types';
+import { Inference, Decision, Flag } from '../types';
+import { PipeCtx } from '../PipeCtx';
 import { BaseStrategy } from '../strategies/base/BaseStrategy';
 
 export interface ConflictResolutionResult<T = any> {

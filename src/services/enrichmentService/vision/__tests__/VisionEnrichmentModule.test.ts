@@ -1,5 +1,5 @@
 import { VisionEnrichmentModule } from '../VisionEnrichmentModule';
-import { TakeoffLineItem, EnrichmentContext } from '../../../types/construction';
+import { TakeoffLineItem, EnrichmentContext } from '../../../../types/construction';
 
 // Mock the vision client
 jest.mock('../VisionClient', () => ({
